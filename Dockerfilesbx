@@ -1,0 +1,94 @@
+# syntax=docker/dockerfile:1
+# Offline Claude Code sandbox image for DVDUpscalingSuite (plan dvd-pipeline_3f9c2e71, D10).
+#
+# Build (online):  docker build -f Dockerfilesbx -t sbx-dvdup .
+#                  docker tag sbx-dvdup mvertollicdl/sbx-dvdup:latest
+# The running sandbox has no network and no ~/.claude. Everything the toolchain needs is baked in
+# at build time: the project's dependencies from uv.lock (all groups) and the same hash-pinned
+# VapourSynth stack as the runtime image (requirements/vapoursynth.txt) in /opt/venv, plus the
+# runtime image's apt tool list and dvdauthor. The source arrives via the workspace mount.
+# Test-light repo: no mutmut (plan "Locked-in constraints"). Adapted from LambdaMCP's Dockerfilesbx.
+ARG BASE=docker/sandbox-templates:claude-code-docker
+ARG UBUNTU=ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.1@sha256:4a1f3666816dafadd20ceb71eac9a7d56d7ef30279f7d64048519ab901ada336
+
+FROM ${UV_IMAGE} AS uv
+
+# ---------- libdvdcss .deb, built exactly as in the runtime Dockerfile ----------
+# libdvd-pkg 1.5.0-1-1 checks the downloaded libdvdcss_1.5.0.orig.tar.bz2 against the .sha256 it
+# ships (f204a9d8ac8a8414095d556373e5af9b95bb7cc72bf1467d936a48c961e8c474). The template is also
+# Ubuntu 26.04, so the .deb installs there unchanged.
+FROM ${UBUNTU} AS dvdcss
+ENV DEBIAN_FRONTEND=noninteractive
+RUN echo "libdvd-pkg libdvd-pkg/build boolean true" | debconf-set-selections \
+ && echo "libdvd-pkg libdvd-pkg/post-invoke_hook-install boolean true" | debconf-set-selections \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates libdvd-pkg
+RUN dpkg-reconfigure -f noninteractive libdvd-pkg \
+ && sha256sum --check --strict /usr/share/libdvd-pkg/libdvdcss_1.5.0.orig.tar.bz2.sha256 \
+ && ls /usr/src/libdvd-pkg/libdvdcss2_1.5.0-*_amd64.deb
+
+# ---------- builder: Python + venv ----------
+FROM ${BASE} AS builder
+USER root
+COPY --from=uv /uv /uvx /usr/local/bin/
+# Both dirs live outside the workspace mount so they survive into the final stage and cannot be
+# shadowed by a host .venv/ inside the mounted source tree.
+ENV UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PYTHON_PREFERENCE=only-managed
+WORKDIR /build
+COPY .python-version pyproject.toml uv.lock ./
+RUN uv python install
+# --no-install-project: deps only (all groups incl. dev), since the source arrives via the mount.
+RUN uv sync --frozen --no-install-project
+# The VapourSynth stack (D12): Linux-only wheels, deliberately not in uv.lock. Same file as the
+# runtime image, so "it ran under vspipe in the sandbox" is evidence for the runtime image too.
+COPY requirements/vapoursynth.txt requirements/vapoursynth.txt
+RUN uv pip install --python /opt/venv/bin/python --require-hashes -r requirements/vapoursynth.txt
+
+# ---------- runtime ----------
+FROM ${BASE}
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+COPY --from=dvdcss /usr/src/libdvd-pkg/libdvdcss2_1.5.0-*_amd64.deb /tmp/
+# The runtime image's apt list + dvdauthor (builds synthetic VIDEO_TS trees for probe/demux tests).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ffmpeg x265 mkvtoolnix mediainfo lsdvd dvdbackup gddrescue \
+      libdvdread8t64 libdvdnav4 /tmp/libdvdcss2_1.5.0-*_amd64.deb \
+      dvdauthor \
+ && rm -rf /var/lib/apt/lists/* /tmp/*.deb
+ENV DEBIAN_FRONTEND=
+
+COPY --from=builder --chown=agent:agent /opt/python /opt/python
+COPY --from=builder --chown=agent:agent /opt/venv  /opt/venv
+
+# UV_NO_SYNC=1: this project has a hatchling [build-system], so a plain `uv run` would try to
+# build/install the project editable and fetch hatchling, which is impossible offline. Tests and
+# mypy resolve `dvdup` from src/ uninstalled (pytest pythonpath / mypy mypy_path in pyproject.toml).
+# Dependency changes are therefore a host operation followed by an image rebuild.
+#
+# GIT_CONFIG_*: the workspace is a Windows mount (CRLF in the working tree, LF in the index).
+# core.autocrlf=true via env keeps every edit a line-level diff without touching .git/config.
+#
+# LANG: without a UTF-8 locale mkvmerge truncates its output after the first line.
+# DVDUP_VS_PYTHON: the VapourSynth stack lives in the same venv as the pipeline (D12).
+ENV VIRTUAL_ENV=/opt/venv \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_LINK_MODE=copy \
+    UV_NO_SYNC=1 \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=core.autocrlf \
+    GIT_CONFIG_VALUE_0=true \
+    LANG=C.UTF-8 \
+    DVDUP_VS_PYTHON=/opt/venv/bin/python \
+    PATH="/opt/venv/bin:$PATH"
+
+USER agent
+# vspipe from the vapoursynth wheel needs its config written once, per user
+# (writes ~/.config/vapoursynth/vapoursynth.toml), so it runs as the sandbox user.
+RUN vapoursynth config
