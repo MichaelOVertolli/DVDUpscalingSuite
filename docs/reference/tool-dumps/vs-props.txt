@@ -1,0 +1,78 @@
+# dvdup tool/API dump (plan dvd-pipeline_3f9c2e71, Unit 0 step 4)
+# image: dvdup:dev (sha256:de76d83fa132)
+# date: 2026-11-03
+# command: python props_dump.py soft_telecine.mkv hard_telecine_mixed.mkv
+
+## Clips (made by make_clips.sh)
+soft_telecine.mkv: 72 coded progressive frames at 24000/1001, 3:2 RFF flags from
+  mjpegtools `mpeg2enc -f 8 -F 1 -a 2 -p` (ffprobe: 36 frames repeat_pict=1, 36 =0).
+hard_telecine_mixed.mkv: 90 frames at 30000/1001, TFF interlaced MPEG-2: 1.5 s of
+  `telecine=pattern=23` film, then 1.5 s of `tinterlace=interleave_top` true interlace.
+
+## bs.VideoSource on the soft-telecined clip
+### bs.VideoSource(soft_telecine.mkv, rff=True)
+num_frames=90 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 1: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 2: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 3: FlipVertical=0, Rotation=0, TopFieldFirst=0, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 4: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 5: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+### bs.VideoSource(soft_telecine.mkv, rff=False)
+num_frames=72 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 1: FlipVertical=0, Rotation=0, TopFieldFirst=0, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 2: FlipVertical=0, Rotation=0, TopFieldFirst=0, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 3: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 4: FlipVertical=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 5: FlipVertical=0, Rotation=0, TopFieldFirst=0, _ChromaLocation=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+
+## bs.VideoSource on the hard-telecined clip
+### bs.VideoSource(hard_telecine_mixed.mkv, rff=True)
+num_frames=90 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=1000, _DurationNum=33, _FieldBased=2, _Matrix=2, _PictType='I', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 1: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=500, _DurationNum=17, _FieldBased=2, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 2: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=1000, _DurationNum=33, _FieldBased=2, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+### bs.VideoSource(hard_telecine_mixed.mkv, rff=False)
+num_frames=90 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=1000, _DurationNum=33, _FieldBased=2, _Matrix=2, _PictType='I', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 1: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=500, _DurationNum=17, _FieldBased=2, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 2: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=1000, _DurationNum=33, _FieldBased=2, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+
+## vivtc.VFM output (does VFM rewrite _FieldBased?)
+### SetFieldBased(bs.VideoSource(hard, rff=True), 2)
+num_frames=90 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=1000, _DurationNum=33, _FieldBased=2, _Matrix=2, _PictType='I', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 1: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, _ChromaLocation=0, _DurationDen=500, _DurationNum=17, _FieldBased=2, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+### vivtc.VFM(src, order=1, field=2)
+num_frames=90 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=1, VFMMics=[-1, 134, -1, -1, -1], VFMPlaneStatsAverage=0.4934808006535948, VFMPlaneStatsDiff=0.0, VFMPlaneStatsMax=221, VFMPlaneStatsMin=14, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='I', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 1: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=1, VFMMics=[-1, 113, -1, -1, -1], VFMPlaneStatsAverage=0.4938116716594045, VFMPlaneStatsDiff=0.011438282952069717, VFMPlaneStatsMax=216, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=500, _DurationNum=17, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 2: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[115, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49394142610748004, VFMPlaneStatsDiff=0.005505503358750908, VFMPlaneStatsMax=217, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 3: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[113, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49408481980755264, VFMPlaneStatsDiff=0.011221620824255629, VFMPlaneStatsMax=216, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 4: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[107, -1, -1, -1, -1], VFMPlaneStatsAverage=0.4940560548293391, VFMPlaneStatsDiff=0.006124171659404503, VFMPlaneStatsMax=214, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=500, _DurationNum=17, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 5: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=1, VFMMics=[-1, 115, -1, -1, -1], VFMPlaneStatsAverage=0.4941145152505447, VFMPlaneStatsDiff=0.011691199164851125, VFMPlaneStatsMax=213, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 6: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=1, VFMMics=[-1, 110, -1, -1, -1], VFMPlaneStatsAverage=0.4941223674655047, VFMPlaneStatsDiff=0.011201910856935367, VFMPlaneStatsMax=213, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=500, _DurationNum=17, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 7: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[110, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49407806826434275, VFMPlaneStatsDiff=0.0062008215323166305, VFMPlaneStatsMax=218, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 8: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[119, -1, -1, -1, -1], VFMPlaneStatsAverage=0.4940159767610748, VFMPlaneStatsDiff=0.011653821713870733, VFMPlaneStatsMax=217, VFMPlaneStatsMin=24, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 9: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[100, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49396534586056645, VFMPlaneStatsDiff=0.006124137618010167, VFMPlaneStatsMax=216, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=500, _DurationNum=17, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frames with _Combed > 0: 90 of 90: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89]
+### vivtc.VFM on SetFieldBased(bs.VideoSource(soft, rff=True), 2)
+num_frames=90 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, Rotation=0, TopFieldFirst=1, VFMMatch=1, VFMMics=[-1, 131, -1, -1, -1], VFMPlaneStatsAverage=0.4934560071713871, VFMPlaneStatsDiff=0.0, VFMPlaneStatsMax=221, VFMPlaneStatsMin=14, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _FieldBased=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 1: FlipVertical=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[131, -1, -1, -1, -1], VFMPlaneStatsAverage=0.4936288126361656, VFMPlaneStatsDiff=0.005829123547567175, VFMPlaneStatsMax=220, VFMPlaneStatsMin=14, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _FieldBased=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+  frame 2: FlipVertical=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[117, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49394063180827885, VFMPlaneStatsDiff=0.011213575708061002, VFMPlaneStatsMax=219, VFMPlaneStatsMin=17, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _FieldBased=0, _Matrix=6, _Primaries=6, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=6
+
+## vivtc.VDecimate output
+### vivtc.VDecimate(matched, dryrun=True)
+num_frames=90 fps=30000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VDecimateDrop=0, VDecimateMaxBlockDiff=90762, VDecimateTotalDiff=13219201, VFMMatch=1, VFMMics=[-1, 134, -1, -1, -1], VFMPlaneStatsAverage=0.4934808006535948, VFMPlaneStatsDiff=0.0, VFMPlaneStatsMax=221, VFMPlaneStatsMin=14, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='I', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 1: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VDecimateDrop=0, VDecimateMaxBlockDiff=90762, VDecimateTotalDiff=1656491, VFMMatch=1, VFMMics=[-1, 113, -1, -1, -1], VFMPlaneStatsAverage=0.4938116716594045, VFMPlaneStatsDiff=0.011438282952069717, VFMPlaneStatsMax=216, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=500, _DurationNum=17, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 2: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VDecimateDrop=1, VDecimateMaxBlockDiff=1383, VDecimateTotalDiff=43445, VFMMatch=0, VFMMics=[115, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49394142610748004, VFMPlaneStatsDiff=0.005505503358750908, VFMPlaneStatsMax=217, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 3: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VDecimateDrop=0, VDecimateMaxBlockDiff=85809, VDecimateTotalDiff=1495270, VFMMatch=0, VFMMics=[113, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49408481980755264, VFMPlaneStatsDiff=0.011221620824255629, VFMPlaneStatsMax=216, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=1000, _DurationNum=33, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 4: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VDecimateDrop=0, VDecimateMaxBlockDiff=91341, VDecimateTotalDiff=1680886, VFMMatch=0, VFMMics=[107, -1, -1, -1, -1], VFMPlaneStatsAverage=0.4940560548293391, VFMPlaneStatsDiff=0.006124171659404503, VFMPlaneStatsMax=214, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=500, _DurationNum=17, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+### vivtc.VDecimate(matched)
+num_frames=72 fps=24000/1001 format=YUV420P8
+  frame 0: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=1, VFMMics=[-1, 134, -1, -1, -1], VFMPlaneStatsAverage=0.4934808006535948, VFMPlaneStatsDiff=0.0, VFMPlaneStatsMax=221, VFMPlaneStatsMin=14, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=134000, _DurationNum=5511, _FieldBased=0, _Matrix=2, _PictType='I', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 1: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=1, VFMMics=[-1, 113, -1, -1, -1], VFMPlaneStatsAverage=0.4938116716594045, VFMPlaneStatsDiff=0.011438282952069717, VFMPlaneStatsMax=216, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=67000, _DurationNum=2839, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2
+  frame 2: FlipVertical=0, RepeatField=0, Rotation=0, TopFieldFirst=1, VFMMatch=0, VFMMics=[113, -1, -1, -1, -1], VFMPlaneStatsAverage=0.49408481980755264, VFMPlaneStatsDiff=0.011221620824255629, VFMPlaneStatsMax=216, VFMPlaneStatsMin=27, VFMSceneChange=0, _ChromaLocation=0, _Combed=1, _DurationDen=134000, _DurationNum=5511, _FieldBased=0, _Matrix=2, _PictType='P', _Primaries=2, _Range=<Range.RANGE_LIMITED: 0>, _SARDen=9, _SARNum=8, _Transfer=2

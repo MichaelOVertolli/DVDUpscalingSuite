@@ -1,0 +1,313 @@
+# dvdup tool/API dump (plan dvd-pipeline_3f9c2e71, Unit 0 step 4)
+# image: dvdup:dev (sha256:de76d83fa132)
+# date: 2026-11-03
+# command: python dump_vs_api.py (function nnedi3)
+
+## vsaa.NNEDI3(nsize: 'int' = 0, nns: 'int' = 4, qual: 'int' = 2, etype: 'int' = 0, pscrn: 'int' = 4, gpu: 'bool' = False, opencl: 'Never' = MISSING, *, tff: 'bool | None' = None, double_rate: 'bool' = True, transpose_first: 'bool' = False, scaler: 'ComplexScalerLike' = <class 'vskernels.kernels.zimg.bicubic.Catrom'>, noshift: 'bool | Sequence[bool]' = False) -> None
+
+Python Library Documentation: class NNEDI3 in module vsaa.deinterlacers
+
+class NNEDI3(SuperSampler)
+ |  NNEDI3(nsize: 'int' = 0, nns: 'int' = 4, qual: 'int' = 2, etype: 'int' = 0, pscrn: 'int' = 4, gpu: 'bool' = False, opencl: 'Never' = MISSING, *, tff: 'bool | None' = None, double_rate: 'bool' = True, transpose_first: 'bool' = False, scaler: 'ComplexScalerLike' = <class 'vskernels.kernels.zimg.bicubic.Catrom'>, noshift: 'bool | Sequence[bool]' = False) -> None
+ |
+ |  Neural Network Edge Directed Interpolation (3rd gen.)
+ |
+ |  More information:
+ |      - https://github.com/sekrit-twc/znedi3
+ |      - https://github.com/HolyWu/VapourSynth-nnedi3vk
+ |
+ |  Method resolution order:
+ |      NNEDI3
+ |      SuperSampler
+ |      vskernels.abstract.base.Scaler
+ |      AntiAliaser
+ |      Deinterlacer
+ |      vskernels.abstract.base.Bobber
+ |      vskernels.abstract.base.BaseScaler
+ |      vstools.vs_proxy.objects.VSObjectABC
+ |      vstools.vs_proxy.objects.VSObject
+ |      abc.ABC
+ |      builtins.object
+ |
+ |  Methods defined here:
+ |
+ |  __eq__(self, other)
+ |      Return self==value.
+ |
+ |  __init__(self, nsize: 'int' = 0, nns: 'int' = 4, qual: 'int' = 2, etype: 'int' = 0, pscrn: 'int' = 4, gpu: 'bool' = False, opencl: 'Never' = MISSING, *, tff: 'bool | None' = None, double_rate: 'bool' = True, transpose_first: 'bool' = False, scaler: 'ComplexScalerLike' = <class 'vskernels.kernels.zimg.bicubic.Catrom'>, noshift: 'bool | Sequence[bool]' = False) -> None
+ |      Initialize the scaler with optional keyword arguments.
+ |
+ |      These keyword arguments are automatically forwarded to
+ |      the [implemented_funcs][vskernels.BaseScaler.implemented_funcs] methods but only
+ |      if the method explicitly accepts them as named parameters.
+ |      If the same keyword is passed to both `__init__` and one of the
+ |      [implemented_funcs][vskernels.BaseScaler.implemented_funcs], the one passed to `func` takes precedence.
+ |
+ |      Args:
+ |          **kwargs: Keyword arguments that configure the internal scaling behavior.
+ |
+ |  __post_init__(self) -> 'None'
+ |
+ |  __repr__(self)
+ |      Return repr(self).
+ |
+ |  get_deint_args(self, *, clip: 'vs.VideoNode | None' = None, **kwargs: 'Any') -> 'dict[str, Any]'
+ |      Retrieves arguments for deinterlacing processing.
+ |
+ |      Args:
+ |          **kwargs: Additional arguments.
+ |
+ |      Returns:
+ |          Passed keyword arguments.
+ |
+ |  ----------------------------------------------------------------------
+ |  Readonly properties defined here:
+ |
+ |  kernel_radius
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes defined here:
+ |
+ |  __abstractmethods__ = frozenset()
+ |
+ |  __annotations__ = {'etype': 'int', 'gpu': 'bool', 'nns': 'int', 'nsize...
+ |
+ |  __dataclass_fields__ = {'double_rate': Field(name='double_rate',type='...
+ |
+ |  __dataclass_params__ = _DataclassParams(init=True,repr=True,eq=True,or...
+ |
+ |  __hash__ = None
+ |
+ |  __match_args__ = ('nsize', 'nns', 'qual', 'etype', 'pscrn', 'gpu', 'op...
+ |
+ |  etype = 0
+ |
+ |  gpu = False
+ |
+ |  nns = 4
+ |
+ |  nsize = 0
+ |
+ |  opencl = MISSING
+ |
+ |  pscrn = 4
+ |
+ |  qual = 2
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from SuperSampler:
+ |
+ |  scale(self, clip: 'vs.VideoNode', width: 'int | None' = None, height: 'int | None' = None, shift: 'tuple[TopShift, LeftShift]' = (0, 0), **kwargs: 'Any') -> 'vs.VideoNode'
+ |      Scale the given clip using super sampling method.
+ |
+ |      Note: Setting `tff=True` results in less chroma shift for non-centered chroma locations.
+ |
+ |      Args:
+ |          clip: The source clip.
+ |          width: Target width (defaults to clip width if None).
+ |          height: Target height (defaults to clip height if None).
+ |          shift: Subpixel shift (top, left) applied during scaling.
+ |          **kwargs: Additional arguments forwarded to the deinterlacing function.
+ |
+ |      Returns:
+ |          The scaled clip.
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes inherited from SuperSampler:
+ |
+ |  noshift = False
+ |
+ |  scaler = <class 'vskernels.kernels.zimg.bicubic.Catrom'>
+ |      Catrom resizer (b=0, c=0.5).
+ |
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from vskernels.abstract.base.Scaler:
+ |
+ |  get_scale_args(self, clip: 'vs.VideoNode', shift: 'tuple[TopShift, LeftShift]' = (0, 0), width: 'int | None' = None, height: 'int | None' = None, **kwargs: 'Any') -> 'dict[str, Any]'
+ |      Generate the keyword arguments used for scaling.
+ |
+ |      Args:
+ |          clip: The source clip.
+ |          shift: Subpixel shift (top, left).
+ |          width: Target width.
+ |          height: Target height.
+ |          **kwargs: Extra parameters to merge.
+ |
+ |      Returns:
+ |          Final dictionary of keyword arguments for the scale function.
+ |
+ |  supersample(self, clip: 'vs.VideoNode', rfactor: 'float' = 2.0, shift: 'tuple[TopShift, LeftShift]' = (0, 0), **kwargs: 'Any') -> 'vs.VideoNode'
+ |      Supersample a clip by a given scaling factor.
+ |
+ |      Keyword arguments passed during initialization are automatically injected here,
+ |      unless explicitly overridden by the arguments provided at call time.
+ |      Only arguments that match named parameters in this method are injected.
+ |
+ |      Args:
+ |          clip: The source clip.
+ |          rfactor: Scaling factor for supersampling.
+ |          shift: Subpixel shift (top, left) applied during scaling.
+ |          **kwargs: Additional arguments forwarded to the scale function.
+ |
+ |      Raises:
+ |          CustomValueError: If resulting resolution is non-positive.
+ |
+ |      Returns:
+ |          The supersampled clip.
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from AntiAliaser:
+ |
+ |  antialias(self, clip: 'vs.VideoNode', direction: 'AADirection' = <AADirection.BOTH: 3>, **kwargs: 'Any') -> 'vs.VideoNode'
+ |      Apply anti-aliasing to the given clip.
+ |
+ |      Args:
+ |          clip: The input clip.
+ |          direction: Direction in which to apply anti-aliasing. Defaults to AADirection.BOTH.
+ |          **kwargs: Additional arguments passed to the plugin function.
+ |
+ |      Returns:
+ |          Anti-aliased clip.
+ |
+ |  transpose(self, clip: 'vs.VideoNode', **kwargs: 'Any') -> 'tuple[vs.VideoNode, MutableMapping[str, vs.VideoNode | None]]'
+ |      Transpose the input clip by swapping its horizontal and vertical axes.
+ |
+ |      Args:
+ |          clip: The input clip.
+ |
+ |      Returns:
+ |          The transposed clip.
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes inherited from AntiAliaser:
+ |
+ |  AADirection = <flag 'AADirection'>
+ |      Enum representing the direction(s) in which anti-aliasing should be applied.
+ |
+ |
+ |  transpose_first = False
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from Deinterlacer:
+ |
+ |  bob(self, clip: 'vs.VideoNode', *, tff: 'FieldBasedLike | bool | None' = None, **kwargs: 'Any') -> 'vs.VideoNode'
+ |      Apply bob deinterlacing to the given clip.
+ |
+ |      Args:
+ |          clip: The input clip.
+ |          tff: Field order of the clip.
+ |          **kwargs: Additional arguments passed to the plugin function.
+ |
+ |      Returns:
+ |          Deinterlaced clip.
+ |
+ |  copy(self, **kwargs: 'Any') -> 'Self'
+ |      Returns a new Antialiaser class replacing specified fields with new values
+ |
+ |  deinterlace(self, clip: 'vs.VideoNode', *, tff: 'FieldBasedLike | bool | None' = None, double_rate: 'bool | None' = None, **kwargs: 'Any') -> 'vs.VideoNode'
+ |      Apply deinterlacing to the given clip.
+ |
+ |      Args:
+ |          clip: The input clip.
+ |          tff: Field order of the clip.
+ |          double_rate: Whether to double the frame rate (True) or retain the original rate (False).
+ |          **kwargs: Additional arguments passed to the plugin function.
+ |
+ |      Returns:
+ |          Deinterlaced clip.
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes inherited from Deinterlacer:
+ |
+ |  double_rate = True
+ |
+ |  tff = None
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from vskernels.abstract.base.Bobber:
+ |
+ |  get_bob_args(self, clip: 'vs.VideoNode', shift: 'tuple[TopShift, LeftShift]' = (0, 0), **kwargs: 'Any') -> 'dict[str, Any]'
+ |      Generate the keyword arguments used for bobbing.
+ |
+ |      Args:
+ |          clip: The source clip.
+ |          shift: Subpixel shift (top, left).
+ |          **kwargs: Extra parameters to merge.
+ |
+ |      Returns:
+ |          Final dictionary of keyword arguments for the bob function.
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from vskernels.abstract.base.BaseScaler:
+ |
+ |  __str__(self) -> 'str'
+ |      Return the human-readable string representation of the scaler.
+ |
+ |      Returns:
+ |          Pretty-printed string with class name and arguments.
+ |
+ |  ----------------------------------------------------------------------
+ |  Class methods inherited from vskernels.abstract.base.BaseScaler:
+ |
+ |  ensure_obj(scaler: 'str | type[Self] | Self | None' = None, /, func_except: 'FuncExcept | None' = None) -> 'Self'
+ |      Ensure that the input is a scaler instance, resolving it if necessary.
+ |
+ |      Args:
+ |          scaler: Scaler identifier (string, class, or instance).
+ |          func_except: Function returned for custom error handling.
+ |
+ |      Returns:
+ |          Scaler instance.
+ |
+ |  from_param(scaler: 'str | type[Self] | Self | None' = None, /, func_except: 'FuncExcept | None' = None) -> 'type[Self]'
+ |      Resolve and return a scaler type from a given input (string, type, or instance).
+ |
+ |      Args:
+ |          scaler: Scaler identifier (string, class, or instance).
+ |          func_except: Function returned for custom error handling.
+ |
+ |      Returns:
+ |          Resolved scaler type.
+ |
+ |  ----------------------------------------------------------------------
+ |  Static methods inherited from vskernels.abstract.base.BaseScaler:
+ |
+ |  __new__(cls, *args: 'Any', **kwargs: 'Any') -> 'Self'
+ |      Create a new instance of the scaler, validating kernel radius if applicable.
+ |
+ |  ----------------------------------------------------------------------
+ |  Readonly properties inherited from vskernels.abstract.base.BaseScaler:
+ |
+ |  pretty_string
+ |      Cached property returning a user-friendly string representation.
+ |
+ |      Returns:
+ |          Pretty-printed string with arguments.
+ |
+ |  ----------------------------------------------------------------------
+ |  Data descriptors inherited from vskernels.abstract.base.BaseScaler:
+ |
+ |  __dict__
+ |      dictionary for instance variables
+ |
+ |  __weakref__
+ |      list of weak references to the object
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes inherited from vskernels.abstract.base.BaseScaler:
+ |
+ |  implemented_funcs = frozenset({'bob', 'deinterlace', 'scale', 'supersa...
+ |
+ |  is_abstract = False
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from vstools.vs_proxy.objects.VSObject:
+ |
+ |  __vs_del__(self, core_id: 'int') -> 'None'
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes inherited from vstools.vs_proxy.objects.VSObject:
+ |
+ |  __all_slots__ = ()
+

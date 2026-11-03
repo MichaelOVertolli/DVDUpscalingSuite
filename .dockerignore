@@ -1,0 +1,17 @@
+# Build context for both images built from this repo root (modelled on LambdaMCP's .dockerignore,
+# but as an allowlist: work/ and out/ hold multi-GB disc images and must never reach the daemon).
+# - Dockerfile (runtime image): .python-version, pyproject.toml, uv.lock, README.md and LICENSE
+#   (hatchling reads them when building the dvdup wheel), src/, requirements/vapoursynth.txt.
+# - Dockerfilesbx (offline dev sandbox): .python-version, pyproject.toml, uv.lock,
+#   requirements/vapoursynth.txt; the source arrives via the sandbox's workspace mount.
+# Patterns are anchored at the context root (not gitignore semantics).
+*
+!.python-version
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src/
+!requirements/vapoursynth.txt
+**/__pycache__
+**/*.py[cod]

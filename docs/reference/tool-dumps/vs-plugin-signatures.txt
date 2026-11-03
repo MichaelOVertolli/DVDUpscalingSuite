@@ -1,0 +1,52 @@
+# dvdup tool/API dump (plan dvd-pipeline_3f9c2e71, Unit 0 step 4)
+# image: dvdup:dev (sha256:de76d83fa132)
+# date: 2026-11-03
+# command: python dump_vs_api.py (function plugin_signatures)
+
+VapourSynth core: R82
+
+## Loaded plugins (namespace, identifier, version)
+  zsmooth    com.adub.zsmooth                         PluginVersion(major=0, minor=20)
+  vszip      com.julek.vszip                          PluginVersion(major=24, minor=0)
+  mv         com.nodame.mvtools                       PluginVersion(major=29, minor=0)
+  bs         com.vapoursynth.bestsource               PluginVersion(major=23, minor=0)
+  mvu        com.vapoursynth.mvutensils               PluginVersion(major=9, minor=0)
+  resize     com.vapoursynth.resize                   PluginVersion(major=82, minor=0)
+  std        com.vapoursynth.std                      PluginVersion(major=82, minor=0)
+  text       com.vapoursynth.text                     PluginVersion(major=82, minor=0)
+  placebo    com.vs.placebo                           PluginVersion(major=2, minor=0)
+  resize2    dev.setsugen.resize2                     PluginVersion(major=5, minor=1)
+  akarin     info.akarin.vsplugin                     PluginVersion(major=1, minor=5)
+  vivtc      org.ivtc.v                               PluginVersion(major=1, minor=0)
+  znedi3     xxx.abc.znedi3                           PluginVersion(major=0, minor=3)
+
+## core.bs.VideoSource.signature
+source:data;track:int:opt;variableformat:int:opt;fpsnum:int:opt;fpsden:int:opt;rff:int:opt;threads:int:opt;seekpreroll:int:opt;enable_drefs:int:opt;use_absolute_path:int:opt;cachemode:int:opt;cachepath:data:opt;cachesize:int:opt;timecodes:data:opt;start_number:int:opt;viewid:int:opt;showprogress:int:opt;maxdecoders:int:opt;gpufallback:int:opt;exporttimestamps:int:opt;apply_rotation:int:opt;gpu:int:opt;
+## core.bs.VideoSource.return_signature
+clip:vnode:all;
+
+## core.vivtc.VFM.signature
+clip:vnode;order:int;field:int:opt;mode:int:opt;mchroma:int:opt;cthresh:int:opt;mi:int:opt;chroma:int:opt;blockx:int:opt;blocky:int:opt;y0:int:opt;y1:int:opt;scthresh:float:opt;micmatch:int:opt;micout:int:opt;clip2:vnode:opt;
+## core.vivtc.VFM.return_signature
+clip:vnode;
+
+## core.vivtc.VDecimate.signature
+clip:vnode;cycle:int:opt;chroma:int:opt;dupthresh:float:opt;scthresh:float:opt;blockx:int:opt;blocky:int:opt;clip2:vnode:opt;ovr:data:opt;dryrun:int:opt;
+## core.vivtc.VDecimate.return_signature
+clip:vnode;
+
+## core.std.SetFieldBased.signature
+clip:vnode:all;value:int;
+## core.std.SetFieldBased.return_signature
+clip:vnode:all;
+
+## core.std.FrameEval.signature
+clip:vnode:all;eval:func;prop_src:vnode[]:all:opt;clip_src:vnode[]:all:opt;
+## core.std.FrameEval.return_signature
+clip:vnode:all;
+
+## core.std.SetFrameProps.signature
+clip:vnode:all;any
+## core.std.SetFrameProps.return_signature
+clip:vnode:all;
+

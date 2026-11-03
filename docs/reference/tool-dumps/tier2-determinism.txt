@@ -1,0 +1,14 @@
+# dvdup tool/API dump (plan dvd-pipeline_3f9c2e71, Unit 0 step 4)
+# image: dvdup:dev (sha256:de76d83fa132)
+# date: 2026-11-03
+# command: vspipe -c y4m -a src=hard_telecine_mixed.mkv -a threads=N -a part=P tier2_ivtc.vpy - | sha256sum
+
+nproc in the container: 8
+part=out threads=1 sha256=a3f3f3b5dfff6e60f1bbb6620e772fd8070f6df226c7e8fbbf9525fad5665e57  (Output 72 frames in 45.98 seconds (1.57 fps))
+part=out threads=4 sha256=a3f3f3b5dfff6e60f1bbb6620e772fd8070f6df226c7e8fbbf9525fad5665e57  (Output 72 frames in 16.29 seconds (4.42 fps))
+part=out threads=1 sha256=a3f3f3b5dfff6e60f1bbb6620e772fd8070f6df226c7e8fbbf9525fad5665e57  (Output 72 frames in 40.52 seconds (1.78 fps))
+part=out threads=4 sha256=a3f3f3b5dfff6e60f1bbb6620e772fd8070f6df226c7e8fbbf9525fad5665e57  (Output 72 frames in 13.64 seconds (5.28 fps))
+part=deint threads=1 sha256=5abc1463d3cce4b6787a13a56a632270bd29fa37e926dd30bc22a1f2b20ded71  (Output 90 frames in 40.75 seconds (2.21 fps))
+part=deint threads=4 sha256=5abc1463d3cce4b6787a13a56a632270bd29fa37e926dd30bc22a1f2b20ded71  (Output 90 frames in 12.85 seconds (7.00 fps))
+part=deint threads=1 sha256=5abc1463d3cce4b6787a13a56a632270bd29fa37e926dd30bc22a1f2b20ded71  (Output 90 frames in 43.64 seconds (2.06 fps))
+part=deint threads=4 sha256=5abc1463d3cce4b6787a13a56a632270bd29fa37e926dd30bc22a1f2b20ded71  (Output 90 frames in 12.81 seconds (7.03 fps))

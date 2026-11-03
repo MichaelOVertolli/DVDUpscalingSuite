@@ -1,0 +1,22 @@
+# dvdup tool/API dump (plan dvd-pipeline_3f9c2e71, Unit 0 step 4)
+# image: dvdup:dev (sha256:de76d83fa132)
+# date: 2026-11-03
+# command: ffmpeg -hide_banner -h demuxer=dvdvideo
+
+Demuxer dvdvideo [DVD-Video]:
+DVD-Video demuxer AVOptions:
+  -angle             <int>        .D......... playback angle number (from 1 to 9) (default 1)
+  -chapter_end       <int>        .D......... exit chapter (PTT) number (0=end) (from 0 to 99) (default 0)
+  -chapter_start     <int>        .D......... entry chapter (PTT) number (from 1 to 99) (default 1)
+  -menu              <boolean>    .D......... demux menu domain (default false)
+  -menu_lu           <int>        .D......... menu language unit (from 1 to 99) (default 1)
+  -menu_vts          <int>        .D......... menu VTS (0=VMG root menu) (from 0 to 99) (default 1)
+  -pg                <int>        .D......... entry PG number (when paired with PGC number) (from 1 to 255) (default 1)
+  -pgc               <int>        .D......... entry PGC number (0=auto) (from 0 to 999) (default 0)
+  -preindex          <boolean>    .D......... enable for accurate chapter markers, slow (2-pass read) (default false)
+  -region            <int>        .D......... playback region number (0=free) (from 0 to 8) (default 0)
+  -title             <int>        .D......... title number (0=auto) (from 0 to 99) (default 0)
+  -trim              <boolean>    .D......... trim padding cells from start (default true)
+
+
+Exiting with exit code 0

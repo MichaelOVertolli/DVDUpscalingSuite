@@ -1,0 +1,23 @@
+# VapourSynth stack for the runtime image and the dev sandbox (plan dvd-pipeline_3f9c2e71, D5/D12).
+# The set verified 2026-11-02 in an Ubuntu 26.04 container. Installed into the shared /opt/venv
+# with `uv pip install --require-hashes -r requirements/vapoursynth.txt`; never into uv.lock
+# (these are Linux-only wheels and dvdup itself never imports them).
+# Regenerate the .txt after editing this file:
+#   uv pip compile --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 requirements/vapoursynth.in -o requirements/vapoursynth.txt
+# No vsjetpack extras: [deinterlace]/[source] pin vapoursynth-ffms2/fmtconv versions with no release.
+vapoursynth==82
+vsjetpack==2.2.6
+vapoursynth-vivtc==2.0
+vapoursynth-znedi3==3.3
+vapoursynth-zsmooth==0.20.0
+vapoursynth-mvtools==29
+# Added 2026-11-03 (Unit 0 step 4): vsdenoise.MVTools, used by QTempGaussMC's analyze stage, calls
+# core.mvu.*, which vapoursynth-mvtools (core.mv) does not provide. Listed in vsjetpack's
+# [deinterlace] extra (>=6); without it QTempGaussMC imports but fails at graph build. Pinned to 9
+# (2026-09-20), not 10 (2026-10-08): vsjetpack 2.2.6 (2026-10-04) passes AnalyseMany(fields=...),
+# which 10 rejects ("AnalyseMany: Function does not take argument(s) named fields").
+vapoursynth-mvutensils==9
+vapoursynth-bestsource==23
+vapoursynth-resize2==0.5.1
+vs-placebo==2.0.4

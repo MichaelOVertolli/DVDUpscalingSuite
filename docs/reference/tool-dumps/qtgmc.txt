@@ -1,0 +1,591 @@
+# dvdup tool/API dump (plan dvd-pipeline_3f9c2e71, Unit 0 step 4)
+# image: dvdup:dev (sha256:de76d83fa132)
+# date: 2026-11-03
+# command: python dump_vs_api.py (function qtgmc)
+
+## QTempGaussMC
+module: vsdeinterlace.qtgmc
+class signature: QTempGaussMC(**kwargs: Any) -> None
+__init__ signature: (self, **kwargs: Any) -> None
+class docstring:
+Quick Temporal Gaussian Motion Compensated (QTGMC)
+
+A very high quality deinterlacer with a range of features for both quality and convenience.
+These include extensive noise processing capabilities, support for repair of progressive material,
+precision source matching, shutter speed simulation, etc.
+
+Originally based on TempGaussMC by Didée.
+
+Basic usage:
+    ```py
+    deinterlace = QTempGaussMC().deinterlace(clip)
+    ```
+
+Refer to the [AviSynth QTGMC documentation](http://avisynth.nl/index.php/QTGMC)
+and the [havsfunc implementation](https://github.com/HomeOfVapourSynthEvolution/havsfunc/blob/aa79ebc9eb5517a3a76a74caa98a9d41993ac39b/havsfunc/havsfunc.py#L598-L848)
+for detailed explanations of the underlying algorithm.
+
+These resources remain relevant, as the core algorithm used here is largely similar.
+
+Note that parameter names differ in this implementation due to a complete rewrite.
+A mapping between vsjetpack and havsfunc parameters is available [here](https://gist.github.com/Ichunjo/76c96f1130c9e9f972de956f40571e54).
+
+Examples:
+    - ...
+    - Passing a badly deinterlaced input to reduce shimmering (equivalent to `InputType=2, ProgSADMask=12`):
+    ```python
+    clip = QTempGaussMC().basic(mask_args={"ml": 12}).repair(clip)
+    ```
+    Or:
+    ```python
+    clip = QTempGaussMC(basic_mask_args={"ml": 12}).repair(clip)
+    ```
+
+## Stage (builder) methods
+
+### QTempGaussMC.prefilter(self, *, tr: int = 2, sc_threshold: float = 0.1, postprocess: vsdeinterlace.qtgmc.QTempGaussMC.SearchPostProcess = <SearchPostProcess.GAUSSBLUR_EDGESOFTEN: 1>, strength: Union[tuple[float, float], Literal[False]] = (1.9, 0.1), limit: tuple[float, float, float] = (3, 7, 2), bias: float = 0.51, range_expansion_args: vsdeinterlace.qtgmc.QTGMCArgs.PrefilterToFullRange | None = None, mask_shimmer_args: vsdeinterlace.qtgmc.QTGMCArgs.MaskShimmer | None = {'erosion_distance': 4}) -> Self
+Configure parameters for the prefilter stage.
+
+Args:
+    tr: Radius of the initial temporal binomial smooth.
+    sc_threshold: Threshold for scene changes, disables sc detection if False.
+    postprocess: Post-processing routine to use.
+    strength: Tuple containing gaussian blur sigma & blend weight of the blur.
+    limit: 3-step limiting (8-bit) thresholds for the gaussian blur post-processing. Only for
+        [SearchPostProcess.GAUSSBLUR_EDGESOFTEN][vsdeinterlace.qtgmc.QTempGaussMC.SearchPostProcess.GAUSSBLUR_EDGESOFTEN].
+    bias: Bias for blending the gaussian blurred clip with the limited output. Only for
+        [SearchPostProcess.GAUSSBLUR_EDGESOFTEN][vsdeinterlace.qtgmc.QTempGaussMC.SearchPostProcess.GAUSSBLUR_EDGESOFTEN].
+    range_expansion_args: Arguments passed to
+        [prefilter_to_full_range][vsdenoise.prefilters.prefilter_to_full_range].
+    mask_shimmer_args: Arguments passed to the mask_shimmer call:
+
+           - erosion_distance: How much to deflate then reflate to remove thin areas.
+             Default is 4 for this stage.
+           - over_dilation: Extra inflation to ensure areas to restore back are fully caught.
+             Default is 0.
+
+### QTempGaussMC.analyze(self, *, force_tr: int = 0, preset: collections.abc.Mapping[str, typing.Any] = <vsdenoise.mvtools.presets.MVToolsPreset object at 0x7f28a2c56330>, blksize: int | tuple[int, int] = 16, overlap: int | tuple[int, int] = 2, refine: int = 1, thsad_recalc: int | None = None, thscd: int | tuple[int | None, float | None] | None = (180, 38.5)) -> Self
+Configure parameters for the motion analysis stage.
+
+Args:
+    force_tr: Always analyze motion to at least this, even if otherwise unnecessary.
+    preset: MVTools preset defining base values for the MVTools object.
+    blksize: Size of a block. Larger blocks are less sensitive to noise, are faster, but also less accurate.
+    overlap: The blksize divisor for block overlap. Larger overlapping reduces blocking artifacts.
+    refine: Number of times to recalculate motion vectors with halved block size.
+    thsad_recalc: Only bad quality new vectors with a SAD above this will be re-estimated by search. thsad value
+        is scaled to 8x8 block size.
+    thscd: Scene change detection thresholds:
+
+           - First value: SAD threshold for considering a block changed between frames.
+           - Second value: Percentage of changed blocks needed to trigger a scene change.
+
+### QTempGaussMC.denoise(self, *, tr: int = 1, func: vsdenoise.fft.DFTTest | vsdeinterlace.qtgmc._DenoiseFuncTr = <vsdenoise.fft.DFTTest object at 0x7f28a2c564e0>, mode: vsdeinterlace.qtgmc.QTempGaussMC.NoiseProcessMode = <NoiseProcessMode.IDENTIFY: 0>, deint: vsdeinterlace.qtgmc.QTempGaussMC.NoiseDeintMode = <NoiseDeintMode.GENERATE: 2>, mc_denoise: bool = True, stabilize: Union[tuple[float, float], Literal[False]] = (0.6, 0.2), func_comp_args: vsdeinterlace.qtgmc.QTGMCArgs.Compensate | None = None, stabilize_comp_args: vsdeinterlace.qtgmc.QTGMCArgs.Compensate | None = None) -> Self
+Configure parameters for the denoise stage.
+
+Args:
+    tr: Temporal radius of the denoising function & it's motion compensation.
+    func: Denoising function to use.
+    mode: Noise handling method to use.
+    deint: Noise deinterlacing method to use.
+    mc_denoise: Whether to perform motion-compensated denoising.
+    stabilize: Weights to use when blending source noise with compensated noise.
+    func_comp_args: Arguments passed to [MVTools.compensate][vsdenoise.mvtools.mvtools.MVTools.compensate] for
+        denoising.
+    stabilize_comp_args: Arguments passed to [MVTools.compensate][vsdenoise.mvtools.mvtools.MVTools.compensate]
+        for stabilization.
+
+### QTempGaussMC.basic(self, *, tr: int = 2, thsad: int | tuple[int, int] = 640, bobber: BobberLike = NNEDI3(tff=None, double_rate=True, transpose_first=False, scaler=<class 'vskernels.kernels.zimg.bicubic.Catrom'>, noshift=False, nsize=1, nns=4, qual=2, etype=0, pscrn=4, gpu=False, opencl=MISSING), noise_restore: float = 0, degrain_args: vsdeinterlace.qtgmc.QTGMCArgs.Degrain | None = None, mask_args: vsdeinterlace.qtgmc.QTGMCArgs.Mask | None = {'ml': 10}, mask_shimmer_args: vsdeinterlace.qtgmc.QTGMCArgs.MaskShimmer | None = {'erosion_distance': 0}) -> Self
+Configure parameters for the basic stage.
+
+Args:
+    tr: Temporal radius of the motion compensated binomial smooth.
+    thsad: Thsad of the motion compensated binomial smooth.
+    bobber: Bobber to use for initial spatial interpolation.
+    noise_restore: How much noise to restore after this stage.
+    degrain_args: Arguments passed to the binomial_degrain call.
+    mask_args: Arguments passed to [MVTools.mask][vsdenoise.mvtools.mvtools.MVTools.mask] for
+        [repair][vsdeinterlace.qtgmc.QTempGaussMC.repair].
+    mask_shimmer_args: Arguments passed to the mask_shimmer call:
+
+           - erosion_distance: How much to deflate then reflate to remove thin areas.
+             Default is 0 for this stage.
+           - over_dilation: Extra inflation to ensure areas to restore back are fully caught.
+             Default is 0.
+
+### QTempGaussMC.source_match(self, *, tr: int = 1, bobber: BobberLike | None = None, mode: vsdeinterlace.qtgmc.QTempGaussMC.SourceMatchMode = <SourceMatchMode.NONE: 0>, similarity: float = 0.5, enhance: float = 0.5, degrain_args: vsdeinterlace.qtgmc.QTGMCArgs.Degrain | None = None) -> Self
+Configure parameters for the source_match stage.
+
+Args:
+    tr: Temporal radius of the refinement motion compensated binomial smooth.
+    bobber: Bobber to use for refined spatial interpolation. Defaults to the basic bobber.
+    mode: Specifies number of refinement steps to perform.
+    similarity: Temporal similarity of the error created by smoothing.
+    enhance: Sharpening strength prior to source match refinement.
+    degrain_args: Arguments passed to the binomial_degrain call.
+
+### QTempGaussMC.lossless(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.LosslessMode = <LosslessMode.NONE: 0>, anti_comb: bool = True) -> Self
+Configure parameter for the lossless stage.
+
+Args:
+    mode: Specifies at which stage to re-weave the original fields.
+    anti_comb: Whether to apply combing reduction post-processing.
+
+### QTempGaussMC.sharpen(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.SharpenMode = <SharpenMode.UNSHARP_MINMAX: 1>, strength: float | None = None, clamp: float | tuple[float, float] = 1, thin: float = 0) -> Self
+Configure parameters for the sharpen stage.
+
+Args:
+    mode: Specifies the type of sharpening to use.
+        Defaults to [SharpenMode.UNSHARP_MINMAX][vsdeinterlace.qtgmc.QTempGaussMC.SharpenMode.UNSHARP_MINMAX].
+    strength: Sharpening strength. Defaults to 1 for
+        [SourceMatchMode.NONE][vsdeinterlace.qtgmc.QTempGaussMC.SourceMatchMode.NONE] or 0 otherwise.
+    clamp: Clamp the sharpening strength of
+        [SharpenMode.UNSHARP_MINMAX][vsdeinterlace.qtgmc.QTempGaussMC.SharpenMode.UNSHARP_MINMAX] to the min/max
+        average plus/minus this.
+    thin: How much to vertically thin edges.
+
+### QTempGaussMC.back_blend(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.BackBlendMode = <BackBlendMode.PRELIMIT: 0>, sigma: float = 1.4) -> Self
+Configure parameters for the back_blend stage.
+
+Args:
+    mode: Specifies at which stage to perform back-blending.
+    sigma: Gaussian blur sigma.
+
+### QTempGaussMC.sharpen_limit(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.SharpenLimitMode = <SharpenLimitMode.TEMPORAL_PRESMOOTH: 1>, radius: int | None = None, clamp: float | tuple[float, float] = 0, comp_args: vsdeinterlace.qtgmc.QTGMCArgs.Compensate | None = None) -> Self
+Configure parameters for the sharpen_limit stage.
+
+Args:
+    mode: Specifies type of limiting & at which stage to perform it.
+    radius: Radius of sharpness limiting. Defaults to 1 for
+        [SourceMatchMode.NONE][vsdeinterlace.qtgmc.QTempGaussMC.SourceMatchMode.NONE] or 0 otherwise.
+    clamp: How much undershoot/overshoot to allow.
+    comp_args: Arguments passed to [MVTools.compensate][vsdenoise.mvtools.mvtools.MVTools.compensate] for
+        temporal limiting.
+
+### QTempGaussMC.final(self, *, tr: int = 1, thsad: int | tuple[int, int] = 256, noise_restore: float = 0, degrain_args: vsdeinterlace.qtgmc.QTGMCArgs.Degrain | None = None, mask_shimmer_args: vsdeinterlace.qtgmc.QTGMCArgs.MaskShimmer | None = {'erosion_distance': 4}) -> Self
+Configure parameters for the final stage.
+
+Args:
+    tr: Temporal radius of the motion compensated smooth.
+    thsad: Thsad of the motion compensated smooth.
+    noise_restore: How much noise to restore after this stage.
+    degrain_args: Arguments passed to [MVTools.degrain][vsdenoise.mvtools.mvtools.MVTools.degrain].
+    mask_shimmer_args: Arguments passed to the mask_shimmer call:
+
+           - erosion_distance: How much to deflate then reflate to remove thin areas.
+             Default is 4 for this stage.
+           - over_dilation: Extra inflation to ensure areas to restore back are fully caught.
+             Default is 0.
+
+### QTempGaussMC.motion_blur(self, *, shutter_angle: tuple[float, float] = (180, 180), fps_divisor: int = 1, blur_args: vsdeinterlace.qtgmc.QTGMCArgs.Blur | None = None, mask_args: vsdeinterlace.qtgmc.QTGMCArgs.Mask | None = {'ml': 4}) -> Self
+Configure parameters for the motion blur stage.
+
+Args:
+    shutter_angle: Tuple containing the source and output shutter angle. Will apply motion blur if they do not
+        match.
+    fps_divisor: Factor by which to reduce framerate.
+    blur_args: Arguments passed to [MVTools.flow_blur][vsdenoise.mvtools.mvtools.MVTools.flow_blur].
+    mask_args: Arguments passed to [MVTools.mask][vsdenoise.mvtools.mvtools.MVTools.mask].
+
+## Processing methods
+
+### QTempGaussMC.deinterlace(self, clip: vapoursynth.VideoNode, tff: FieldBasedLike | bool | None = None) -> vapoursynth.VideoNode
+Deinterlace interlaced input. Motion blur stage FPS divisor is respected.
+
+Args:
+    clip: Input clip.
+    tff: Field order (top-field-first). If None, inferred from the clip. Defaults to None.
+
+Returns:
+    Deinterlaced clip.
+
+### QTempGaussMC.bob(self, clip: vapoursynth.VideoNode, tff: FieldBasedLike | bool | None = None) -> vapoursynth.VideoNode
+Bob interlaced input. Motion blur stage FPS divisor is ignored.
+
+Args:
+    clip: Input clip.
+    tff: Field order (top-field-first). If None, inferred from the clip. Defaults to None.
+
+Returns:
+    Bobbed clip.
+
+### QTempGaussMC.repair(self, clip: vapoursynth.VideoNode, tff: FieldBasedLike | bool | None = None) -> vapoursynth.VideoNode
+Repair badly deinterlaced input.
+
+Args:
+    clip: Input clip.
+    tff: Field order (top-field-first). If None, inferred from the clip. Defaults to None.
+
+Returns:
+    Repaired clip.
+
+### QTempGaussMC.deshimmer(self, clip: vapoursynth.VideoNode) -> vapoursynth.VideoNode
+Deshimmer progressive input.
+
+Args:
+    clip: Input clip.
+
+Returns:
+    Deshimmered clip.
+
+## Nested enums
+
+### enum QTempGaussMC.BackBlendMode  (vsdeinterlace.qtgmc.QTempGaussMC.BackBlendMode)
+When to back blend (blurred) difference between pre & post sharpened clip.
+  PRELIMIT = 0
+  POSTLIMIT = 1
+  BOTH = 2
+
+### enum QTempGaussMC.LosslessMode  (vsdeinterlace.qtgmc.QTempGaussMC.LosslessMode)
+When to put exact source fields into result & clean any artifacts.
+  NONE = 0
+  PRESHARPEN = 1
+  POSTSMOOTH = 2
+
+### enum QTempGaussMC.NoiseDeintMode  (vsdeinterlace.qtgmc.QTempGaussMC.NoiseDeintMode)
+When noise is taken from interlaced source, how to 'deinterlace' it before restoring.
+  WEAVE = 0
+  BOB = 1
+  GENERATE = 2
+
+### enum QTempGaussMC.NoiseProcessMode  (vsdeinterlace.qtgmc.QTempGaussMC.NoiseProcessMode)
+How to handle processing noise in the source.
+  IDENTIFY = 0
+  DENOISE = 1
+
+### enum QTempGaussMC.SearchPostProcess  (vsdeinterlace.qtgmc.QTempGaussMC.SearchPostProcess)
+Prefiltering to apply in order to assist with motion search.
+  GAUSSBLUR = 0
+  GAUSSBLUR_EDGESOFTEN = 1
+
+### enum QTempGaussMC.SharpenLimitMode  (vsdeinterlace.qtgmc.QTempGaussMC.SharpenLimitMode)
+How to limit and when to apply re-sharpening of the clip.
+  SPATIAL_PRESMOOTH = 0
+  TEMPORAL_PRESMOOTH = 1
+  SPATIAL_POSTSMOOTH = 2
+  TEMPORAL_POSTSMOOTH = 3
+
+### enum QTempGaussMC.SharpenMode  (vsdeinterlace.qtgmc.QTempGaussMC.SharpenMode)
+How to re-sharpen the clip after temporal smoothing.
+  UNSHARP = 0
+  UNSHARP_MINMAX = 1
+
+### enum QTempGaussMC.SourceMatchMode  (vsdeinterlace.qtgmc.QTempGaussMC.SourceMatchMode)
+Creates higher fidelity output with extra processing.
+Will capture more source detail and reduce oversharpening / haloing.
+  NONE = 0
+  BASIC = 1
+  REFINED = 2
+  TWICE_REFINED = 3
+
+## Other public class attributes
+  sharpen_limit_radius: property = <property object at 0x7f28a2c61c60>
+  sharpen_strength: property = <property object at 0x7f28a2c61b70>
+  source_match_bobber: property = <property object at 0x7f28a2c61a80>
+
+## help(QTempGaussMC)
+
+Python Library Documentation: class QTempGaussMC in module vsdeinterlace.qtgmc
+
+class QTempGaussMC(vstools.vs_proxy.objects.VSObject)
+ |  QTempGaussMC(**kwargs: Any) -> None
+ |
+ |  Quick Temporal Gaussian Motion Compensated (QTGMC)
+ |
+ |  A very high quality deinterlacer with a range of features for both quality and convenience.
+ |  These include extensive noise processing capabilities, support for repair of progressive material,
+ |  precision source matching, shutter speed simulation, etc.
+ |
+ |  Originally based on TempGaussMC by Didée.
+ |
+ |  Basic usage:
+ |      ```py
+ |      deinterlace = QTempGaussMC().deinterlace(clip)
+ |      ```
+ |
+ |  Refer to the [AviSynth QTGMC documentation](http://avisynth.nl/index.php/QTGMC)
+ |  and the [havsfunc implementation](https://github.com/HomeOfVapourSynthEvolution/havsfunc/blob/aa79ebc9eb5517a3a76a74caa98a9d41993ac39b/havsfunc/havsfunc.py#L598-L848)
+ |  for detailed explanations of the underlying algorithm.
+ |
+ |  These resources remain relevant, as the core algorithm used here is largely similar.
+ |
+ |  Note that parameter names differ in this implementation due to a complete rewrite.
+ |  A mapping between vsjetpack and havsfunc parameters is available [here](https://gist.github.com/Ichunjo/76c96f1130c9e9f972de956f40571e54).
+ |
+ |  Examples:
+ |      - ...
+ |      - Passing a badly deinterlaced input to reduce shimmering (equivalent to `InputType=2, ProgSADMask=12`):
+ |      ```python
+ |      clip = QTempGaussMC().basic(mask_args={"ml": 12}).repair(clip)
+ |      ```
+ |      Or:
+ |      ```python
+ |      clip = QTempGaussMC(basic_mask_args={"ml": 12}).repair(clip)
+ |      ```
+ |
+ |  Method resolution order:
+ |      QTempGaussMC
+ |      vstools.vs_proxy.objects.VSObject
+ |      builtins.object
+ |
+ |  Methods defined here:
+ |
+ |  __init__(self, **kwargs: Any) -> None
+ |      Args:
+ |          **kwargs: Additional arguments to be passed to the parameter stage methods.
+ |              Use the method's name as prefix to pass an argument to the respective method.
+ |
+ |              Example for passing tr=1 to the prefilter stage: `prefilter_tr=1`.
+ |
+ |  analyze(self, *, force_tr: int = 0, preset: collections.abc.Mapping[str, typing.Any] = <vsdenoise.mvtools.presets.MVToolsPreset object at 0x7f28a2c56330>, blksize: int | tuple[int, int] = 16, overlap: int | tuple[int, int] = 2, refine: int = 1, thsad_recalc: int | None = None, thscd: int | tuple[int | None, float | None] | None = (180, 38.5)) -> Self
+ |      Configure parameters for the motion analysis stage.
+ |
+ |      Args:
+ |          force_tr: Always analyze motion to at least this, even if otherwise unnecessary.
+ |          preset: MVTools preset defining base values for the MVTools object.
+ |          blksize: Size of a block. Larger blocks are less sensitive to noise, are faster, but also less accurate.
+ |          overlap: The blksize divisor for block overlap. Larger overlapping reduces blocking artifacts.
+ |          refine: Number of times to recalculate motion vectors with halved block size.
+ |          thsad_recalc: Only bad quality new vectors with a SAD above this will be re-estimated by search. thsad value
+ |              is scaled to 8x8 block size.
+ |          thscd: Scene change detection thresholds:
+ |
+ |                 - First value: SAD threshold for considering a block changed between frames.
+ |                 - Second value: Percentage of changed blocks needed to trigger a scene change.
+ |
+ |  back_blend(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.BackBlendMode = <BackBlendMode.PRELIMIT: 0>, sigma: float = 1.4) -> Self
+ |      Configure parameters for the back_blend stage.
+ |
+ |      Args:
+ |          mode: Specifies at which stage to perform back-blending.
+ |          sigma: Gaussian blur sigma.
+ |
+ |  basic(self, *, tr: int = 2, thsad: int | tuple[int, int] = 640, bobber: BobberLike = NNEDI3(tff=None, double_rate=True, transpose_first=False, scaler=<class 'vskernels.kernels.zimg.bicubic.Catrom'>, noshift=False, nsize=1, nns=4, qual=2, etype=0, pscrn=4, gpu=False, opencl=MISSING), noise_restore: float = 0, degrain_args: vsdeinterlace.qtgmc.QTGMCArgs.Degrain | None = None, mask_args: vsdeinterlace.qtgmc.QTGMCArgs.Mask | None = {'ml': 10}, mask_shimmer_args: vsdeinterlace.qtgmc.QTGMCArgs.MaskShimmer | None = {'erosion_distance': 0}) -> Self
+ |      Configure parameters for the basic stage.
+ |
+ |      Args:
+ |          tr: Temporal radius of the motion compensated binomial smooth.
+ |          thsad: Thsad of the motion compensated binomial smooth.
+ |          bobber: Bobber to use for initial spatial interpolation.
+ |          noise_restore: How much noise to restore after this stage.
+ |          degrain_args: Arguments passed to the binomial_degrain call.
+ |          mask_args: Arguments passed to [MVTools.mask][vsdenoise.mvtools.mvtools.MVTools.mask] for
+ |              [repair][vsdeinterlace.qtgmc.QTempGaussMC.repair].
+ |          mask_shimmer_args: Arguments passed to the mask_shimmer call:
+ |
+ |                 - erosion_distance: How much to deflate then reflate to remove thin areas.
+ |                   Default is 0 for this stage.
+ |                 - over_dilation: Extra inflation to ensure areas to restore back are fully caught.
+ |                   Default is 0.
+ |
+ |  bob(self, clip: vapoursynth.VideoNode, tff: FieldBasedLike | bool | None = None) -> vapoursynth.VideoNode
+ |      Bob interlaced input. Motion blur stage FPS divisor is ignored.
+ |
+ |      Args:
+ |          clip: Input clip.
+ |          tff: Field order (top-field-first). If None, inferred from the clip. Defaults to None.
+ |
+ |      Returns:
+ |          Bobbed clip.
+ |
+ |  deinterlace(self, clip: vapoursynth.VideoNode, tff: FieldBasedLike | bool | None = None) -> vapoursynth.VideoNode
+ |      Deinterlace interlaced input. Motion blur stage FPS divisor is respected.
+ |
+ |      Args:
+ |          clip: Input clip.
+ |          tff: Field order (top-field-first). If None, inferred from the clip. Defaults to None.
+ |
+ |      Returns:
+ |          Deinterlaced clip.
+ |
+ |  denoise(self, *, tr: int = 1, func: vsdenoise.fft.DFTTest | vsdeinterlace.qtgmc._DenoiseFuncTr = <vsdenoise.fft.DFTTest object at 0x7f28a2c564e0>, mode: vsdeinterlace.qtgmc.QTempGaussMC.NoiseProcessMode = <NoiseProcessMode.IDENTIFY: 0>, deint: vsdeinterlace.qtgmc.QTempGaussMC.NoiseDeintMode = <NoiseDeintMode.GENERATE: 2>, mc_denoise: bool = True, stabilize: Union[tuple[float, float], Literal[False]] = (0.6, 0.2), func_comp_args: vsdeinterlace.qtgmc.QTGMCArgs.Compensate | None = None, stabilize_comp_args: vsdeinterlace.qtgmc.QTGMCArgs.Compensate | None = None) -> Self
+ |      Configure parameters for the denoise stage.
+ |
+ |      Args:
+ |          tr: Temporal radius of the denoising function & it's motion compensation.
+ |          func: Denoising function to use.
+ |          mode: Noise handling method to use.
+ |          deint: Noise deinterlacing method to use.
+ |          mc_denoise: Whether to perform motion-compensated denoising.
+ |          stabilize: Weights to use when blending source noise with compensated noise.
+ |          func_comp_args: Arguments passed to [MVTools.compensate][vsdenoise.mvtools.mvtools.MVTools.compensate] for
+ |              denoising.
+ |          stabilize_comp_args: Arguments passed to [MVTools.compensate][vsdenoise.mvtools.mvtools.MVTools.compensate]
+ |              for stabilization.
+ |
+ |  deshimmer(self, clip: vapoursynth.VideoNode) -> vapoursynth.VideoNode
+ |      Deshimmer progressive input.
+ |
+ |      Args:
+ |          clip: Input clip.
+ |
+ |      Returns:
+ |          Deshimmered clip.
+ |
+ |  final(self, *, tr: int = 1, thsad: int | tuple[int, int] = 256, noise_restore: float = 0, degrain_args: vsdeinterlace.qtgmc.QTGMCArgs.Degrain | None = None, mask_shimmer_args: vsdeinterlace.qtgmc.QTGMCArgs.MaskShimmer | None = {'erosion_distance': 4}) -> Self
+ |      Configure parameters for the final stage.
+ |
+ |      Args:
+ |          tr: Temporal radius of the motion compensated smooth.
+ |          thsad: Thsad of the motion compensated smooth.
+ |          noise_restore: How much noise to restore after this stage.
+ |          degrain_args: Arguments passed to [MVTools.degrain][vsdenoise.mvtools.mvtools.MVTools.degrain].
+ |          mask_shimmer_args: Arguments passed to the mask_shimmer call:
+ |
+ |                 - erosion_distance: How much to deflate then reflate to remove thin areas.
+ |                   Default is 4 for this stage.
+ |                 - over_dilation: Extra inflation to ensure areas to restore back are fully caught.
+ |                   Default is 0.
+ |
+ |  lossless(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.LosslessMode = <LosslessMode.NONE: 0>, anti_comb: bool = True) -> Self
+ |      Configure parameter for the lossless stage.
+ |
+ |      Args:
+ |          mode: Specifies at which stage to re-weave the original fields.
+ |          anti_comb: Whether to apply combing reduction post-processing.
+ |
+ |  motion_blur(self, *, shutter_angle: tuple[float, float] = (180, 180), fps_divisor: int = 1, blur_args: vsdeinterlace.qtgmc.QTGMCArgs.Blur | None = None, mask_args: vsdeinterlace.qtgmc.QTGMCArgs.Mask | None = {'ml': 4}) -> Self
+ |      Configure parameters for the motion blur stage.
+ |
+ |      Args:
+ |          shutter_angle: Tuple containing the source and output shutter angle. Will apply motion blur if they do not
+ |              match.
+ |          fps_divisor: Factor by which to reduce framerate.
+ |          blur_args: Arguments passed to [MVTools.flow_blur][vsdenoise.mvtools.mvtools.MVTools.flow_blur].
+ |          mask_args: Arguments passed to [MVTools.mask][vsdenoise.mvtools.mvtools.MVTools.mask].
+ |
+ |  prefilter(self, *, tr: int = 2, sc_threshold: float = 0.1, postprocess: vsdeinterlace.qtgmc.QTempGaussMC.SearchPostProcess = <SearchPostProcess.GAUSSBLUR_EDGESOFTEN: 1>, strength: Union[tuple[float, float], Literal[False]] = (1.9, 0.1), limit: tuple[float, float, float] = (3, 7, 2), bias: float = 0.51, range_expansion_args: vsdeinterlace.qtgmc.QTGMCArgs.PrefilterToFullRange | None = None, mask_shimmer_args: vsdeinterlace.qtgmc.QTGMCArgs.MaskShimmer | None = {'erosion_distance': 4}) -> Self
+ |      Configure parameters for the prefilter stage.
+ |
+ |      Args:
+ |          tr: Radius of the initial temporal binomial smooth.
+ |          sc_threshold: Threshold for scene changes, disables sc detection if False.
+ |          postprocess: Post-processing routine to use.
+ |          strength: Tuple containing gaussian blur sigma & blend weight of the blur.
+ |          limit: 3-step limiting (8-bit) thresholds for the gaussian blur post-processing. Only for
+ |              [SearchPostProcess.GAUSSBLUR_EDGESOFTEN][vsdeinterlace.qtgmc.QTempGaussMC.SearchPostProcess.GAUSSBLUR_EDGESOFTEN].
+ |          bias: Bias for blending the gaussian blurred clip with the limited output. Only for
+ |              [SearchPostProcess.GAUSSBLUR_EDGESOFTEN][vsdeinterlace.qtgmc.QTempGaussMC.SearchPostProcess.GAUSSBLUR_EDGESOFTEN].
+ |          range_expansion_args: Arguments passed to
+ |              [prefilter_to_full_range][vsdenoise.prefilters.prefilter_to_full_range].
+ |          mask_shimmer_args: Arguments passed to the mask_shimmer call:
+ |
+ |                 - erosion_distance: How much to deflate then reflate to remove thin areas.
+ |                   Default is 4 for this stage.
+ |                 - over_dilation: Extra inflation to ensure areas to restore back are fully caught.
+ |                   Default is 0.
+ |
+ |  repair(self, clip: vapoursynth.VideoNode, tff: FieldBasedLike | bool | None = None) -> vapoursynth.VideoNode
+ |      Repair badly deinterlaced input.
+ |
+ |      Args:
+ |          clip: Input clip.
+ |          tff: Field order (top-field-first). If None, inferred from the clip. Defaults to None.
+ |
+ |      Returns:
+ |          Repaired clip.
+ |
+ |  sharpen(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.SharpenMode = <SharpenMode.UNSHARP_MINMAX: 1>, strength: float | None = None, clamp: float | tuple[float, float] = 1, thin: float = 0) -> Self
+ |      Configure parameters for the sharpen stage.
+ |
+ |      Args:
+ |          mode: Specifies the type of sharpening to use.
+ |              Defaults to [SharpenMode.UNSHARP_MINMAX][vsdeinterlace.qtgmc.QTempGaussMC.SharpenMode.UNSHARP_MINMAX].
+ |          strength: Sharpening strength. Defaults to 1 for
+ |              [SourceMatchMode.NONE][vsdeinterlace.qtgmc.QTempGaussMC.SourceMatchMode.NONE] or 0 otherwise.
+ |          clamp: Clamp the sharpening strength of
+ |              [SharpenMode.UNSHARP_MINMAX][vsdeinterlace.qtgmc.QTempGaussMC.SharpenMode.UNSHARP_MINMAX] to the min/max
+ |              average plus/minus this.
+ |          thin: How much to vertically thin edges.
+ |
+ |  sharpen_limit(self, *, mode: vsdeinterlace.qtgmc.QTempGaussMC.SharpenLimitMode = <SharpenLimitMode.TEMPORAL_PRESMOOTH: 1>, radius: int | None = None, clamp: float | tuple[float, float] = 0, comp_args: vsdeinterlace.qtgmc.QTGMCArgs.Compensate | None = None) -> Self
+ |      Configure parameters for the sharpen_limit stage.
+ |
+ |      Args:
+ |          mode: Specifies type of limiting & at which stage to perform it.
+ |          radius: Radius of sharpness limiting. Defaults to 1 for
+ |              [SourceMatchMode.NONE][vsdeinterlace.qtgmc.QTempGaussMC.SourceMatchMode.NONE] or 0 otherwise.
+ |          clamp: How much undershoot/overshoot to allow.
+ |          comp_args: Arguments passed to [MVTools.compensate][vsdenoise.mvtools.mvtools.MVTools.compensate] for
+ |              temporal limiting.
+ |
+ |  source_match(self, *, tr: int = 1, bobber: BobberLike | None = None, mode: vsdeinterlace.qtgmc.QTempGaussMC.SourceMatchMode = <SourceMatchMode.NONE: 0>, similarity: float = 0.5, enhance: float = 0.5, degrain_args: vsdeinterlace.qtgmc.QTGMCArgs.Degrain | None = None) -> Self
+ |      Configure parameters for the source_match stage.
+ |
+ |      Args:
+ |          tr: Temporal radius of the refinement motion compensated binomial smooth.
+ |          bobber: Bobber to use for refined spatial interpolation. Defaults to the basic bobber.
+ |          mode: Specifies number of refinement steps to perform.
+ |          similarity: Temporal similarity of the error created by smoothing.
+ |          enhance: Sharpening strength prior to source match refinement.
+ |          degrain_args: Arguments passed to the binomial_degrain call.
+ |
+ |  ----------------------------------------------------------------------
+ |  Data descriptors defined here:
+ |
+ |  __dict__
+ |      dictionary for instance variables
+ |
+ |  __weakref__
+ |      list of weak references to the object
+ |
+ |  sharpen_limit_radius
+ |
+ |  sharpen_strength
+ |
+ |  source_match_bobber
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes defined here:
+ |
+ |  BackBlendMode = <enum 'BackBlendMode'>
+ |      When to back blend (blurred) difference between pre & post sharpened clip.
+ |
+ |
+ |  LosslessMode = <enum 'LosslessMode'>
+ |      When to put exact source fields into result & clean any artifacts.
+ |
+ |
+ |  NoiseDeintMode = <enum 'NoiseDeintMode'>
+ |      When noise is taken from interlaced source, how to 'deinterlace' it before restoring.
+ |
+ |
+ |  NoiseProcessMode = <enum 'NoiseProcessMode'>
+ |      How to handle processing noise in the source.
+ |
+ |
+ |  SearchPostProcess = <enum 'SearchPostProcess'>
+ |      Prefiltering to apply in order to assist with motion search.
+ |
+ |
+ |  SharpenLimitMode = <enum 'SharpenLimitMode'>
+ |      How to limit and when to apply re-sharpening of the clip.
+ |
+ |
+ |  SharpenMode = <enum 'SharpenMode'>
+ |      How to re-sharpen the clip after temporal smoothing.
+ |
+ |
+ |  SourceMatchMode = <enum 'SourceMatchMode'>
+ |      Creates higher fidelity output with extra processing.
+ |      Will capture more source detail and reduce oversharpening / haloing.
+ |
+ |
+ |  __annotations__ = {'basic_output': <class 'vapoursynth.VideoNode'>, 'b...
+ |
+ |  ----------------------------------------------------------------------
+ |  Methods inherited from vstools.vs_proxy.objects.VSObject:
+ |
+ |  __vs_del__(self, core_id: 'int') -> 'None'
+ |
+ |  ----------------------------------------------------------------------
+ |  Static methods inherited from vstools.vs_proxy.objects.VSObject:
+ |
+ |  __new__(cls, *args: 'Any', **kwargs: 'Any') -> 'Self'
+ |      Create and return a new object.  See help(type) for accurate signature.
+ |
+ |  ----------------------------------------------------------------------
+ |  Data and other attributes inherited from vstools.vs_proxy.objects.VSObject:
+ |
+ |  __all_slots__ = ()
+

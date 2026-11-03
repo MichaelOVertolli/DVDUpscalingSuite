@@ -1,0 +1,17 @@
+# dvdup tool/API dump (plan dvd-pipeline_3f9c2e71, Unit 0 step 4)
+# image: dvdup:dev (sha256:de76d83fa132)
+# date: 2026-11-03
+# command: python dump_vs_api.py (function kwarg_prefix)
+
+Constructor-kwarg prefix probe: QTempGaussMC(<prefix>fps_divisor=2).deinterlace(clip)
+on a 10-frame 720x480 YUV420P8 BlankClip tagged TFF. .deinterlace() is double rate by
+default (20 frames); fps_divisor=2 makes it single rate (10 frames, same as the input).
+So 10 means the kwarg reached motion_blur, 20 means it was silently ignored.
+
+QTempGaussMC().deinterlace(clip) (default) -> num_frames = 20
+motion_blur_fps_divisor=2 -> accepted; output num_frames = 10 (input 10)
+motion_blur__fps_divisor=2 -> TypeError: QTempGaussMC.motion_blur() got an unexpected keyword argument '_fps_divisor'
+QTempGaussMC().motion_blur(fps_divisor=2).deinterlace(clip) -> num_frames = 10
+QTempGaussMC().bob(clip) -> num_frames = 20
+QTempGaussMC().motion_blur(fps_divisor=2).bob(clip) -> num_frames = 20
+deinterlace on a _FieldBased=0 clip -> UnsupportedFieldBasedError: (QTempGaussMC().deinterlace) This method is incompatible with progressive video!
