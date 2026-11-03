@@ -242,6 +242,28 @@ def plan_key_copy(source: Mapping[str, bytes], destination: Mapping[str, bytes])
 # --- triage ------------------------------------------------------------------------------------
 
 
+MAX_TITLES = 99
+
+
+def parse_title_count(vmgi: bytes) -> int:
+    """Number of titles on a DVD-Video disc, from VIDEO_TS.IFO (never CSS-scrambled).
+
+    The TT_SRPT start sector is the big-endian uint32 at VMGI offset 0xC4 (relative to the IFO's
+    start); the table's first field is the big-endian uint16 title count.
+    """
+    if vmgi[:12] != b"DVDVIDEO-VMG":
+        raise ValueError("not a VMGI (VIDEO_TS.IFO): the identifier is not DVDVIDEO-VMG")
+    if len(vmgi) < 0xC8:
+        raise ValueError(f"VMGI is {len(vmgi)} bytes, too short for the TT_SRPT pointer")
+    offset = struct.unpack_from(">I", vmgi, 0xC4)[0] * SECTOR
+    if len(vmgi) < offset + 2:
+        raise ValueError(f"VMGI is {len(vmgi)} bytes, TT_SRPT starts at byte {offset}")
+    count = int(struct.unpack_from(">H", vmgi, offset)[0])
+    if not 1 <= count <= MAX_TITLES:
+        raise ValueError(f"TT_SRPT title count {count} is outside 1..{MAX_TITLES}")
+    return count
+
+
 @dataclass(frozen=True)
 class Prior:
     frames: int
@@ -335,6 +357,11 @@ def _cmd_pvd(args: argparse.Namespace) -> int:
             "stem": safe_stem(args.name if args.name else pvd.label),
         }
     )
+    return 0
+
+
+def _cmd_title_count(args: argparse.Namespace) -> int:
+    _print_json({"titles": parse_title_count(Path(args.path).read_bytes())})
     return 0
 
 
@@ -453,6 +480,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--offset", type=int, default=0)
     p.add_argument("--name", help="stem override (still whitelisted)")
     p.set_defaults(func=_cmd_pvd)
+
+    p = sub.add_parser("title-count", help="number of titles from a VIDEO_TS.IFO")
+    p.add_argument("path")
+    p.set_defaults(func=_cmd_title_count)
 
     p = sub.add_parser("ddrescuelog-t", help="parse saved `ddrescuelog -t` output")
     p.add_argument("path")

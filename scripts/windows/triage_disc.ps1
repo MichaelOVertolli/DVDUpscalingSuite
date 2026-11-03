@@ -4,7 +4,8 @@ Pre-rip cadence triage of the disc in a drive (plan P7). No rip, a few minutes p
 
 .DESCRIPTION
 Uses the BtbN Windows ffmpeg/ffprobe 8.0, which reads CSS discs straight from the drive.
-1. ffprobe each title (-f dvdvideo -title 1..99, stopping at the first failure); keep the longest.
+1. Read the title count N from <drive>\VIDEO_TS\VIDEO_TS.IFO; ffprobe each title (-f dvdvideo
+   -title 1..N), skipping any title ffprobe cannot open; keep the longest (ties: lowest number).
 2. The prior: repeat_pict and interlaced_frame over the first 600 s. Pass 1: idet (per-frame
    metadata, summed) over two 120-s windows starting at 25% and 60% of the title.
 3. riplib.py triage computes the verdict (soft_telecine, progressive, hard_telecine-like,
@@ -38,13 +39,22 @@ $sector = Read-DeviceSector -Letter $letter -Sector 16
 $pvd = Invoke-DvdupPy $tools.uv 'riplib.py' @('pvd', (Join-Path $tmp 'pvd.bin')) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { Stop-Triage "sector 16 of $input_ is not an ISO 9660 volume descriptor" }
 
-# 1. titles
+# 1. titles: the count comes from VIDEO_TS.IFO (never scrambled); unreadable titles are skipped
+$ifo = "${letter}:\VIDEO_TS\VIDEO_TS.IFO"
+if (-not (Test-Path -LiteralPath $ifo)) { Stop-Triage "$ifo not found; is this a DVD-Video disc?" }
+$countJson = Invoke-DvdupPy $tools.uv 'riplib.py' @('title-count', $ifo)
+if ($LASTEXITCODE -ne 0) { Stop-Triage "cannot read the title count from $ifo" }
+$titleCount = [int]($countJson | ConvertFrom-Json).titles
+Write-Host "VIDEO_TS.IFO: $titleCount title(s)"
 $titles = @()
-for ($t = 1; $t -le 99; $t++) {
+for ($t = 1; $t -le $titleCount; $t++) {
     $r = Invoke-Native $tools.ffprobe @('-v', 'error', '-f', 'dvdvideo', '-title', "$t", '-i', $input_,
         '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1')
     $value = $r.Output | Where-Object { $_ -match '^\d+(\.\d+)?$' } | Select-Object -Last 1
-    if ($r.Code -ne 0 -or -not $value) { break }
+    if ($r.Code -ne 0 -or -not $value) {
+        Write-Host ("title {0,2}: unreadable, skipped" -f $t)
+        continue
+    }
     $titles += [pscustomobject]@{ Title = $t; Duration = [double]::Parse($value, [Globalization.CultureInfo]::InvariantCulture) }
     Write-Host ("title {0,2}: {1,8:N1} s" -f $t, $titles[-1].Duration)
 }

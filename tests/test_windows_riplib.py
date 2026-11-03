@@ -352,6 +352,38 @@ def test_summarize_idet_rejects_output_without_frames() -> None:
         riplib.summarize_idet("frame:0    pts:0       pts_time:0\n")
 
 
+# --- parse_title_count -----------------------------------------------------------------------
+
+
+def _vmgi(titles: int, *, magic: bytes = b"DVDVIDEO-VMG", tt_srpt_sector: int = 1) -> bytes:
+    """A synthetic VIDEO_TS.IFO: VMGI header with TT_SRPT's sector at 0xC4, the table after it."""
+    ifo = bytearray(3 * 2048)
+    ifo[0:12] = magic
+    struct.pack_into(">I", ifo, 0xC4, tt_srpt_sector)
+    struct.pack_into(">H", ifo, tt_srpt_sector * 2048, titles)
+    return bytes(ifo)
+
+
+def test_parse_title_count_reads_the_number_of_titles_from_tt_srpt() -> None:
+    assert riplib.parse_title_count(_vmgi(7, tt_srpt_sector=2)) == 7
+
+
+@pytest.mark.parametrize(
+    "vmgi",
+    [
+        _vmgi(7, magic=b"DVDVIDEO-VTS"),  # a title set IFO, not the VMGI
+        _vmgi(0),  # no titles
+        _vmgi(100),  # more than the DVD-Video maximum of 99
+        _vmgi(7, tt_srpt_sector=2)[: 2 * 2048],  # truncated before the TT_SRPT sector
+        _vmgi(7)[:0xC6],  # truncated inside the TT_SRPT pointer
+    ],
+    ids=["bad-magic", "zero", "over-99", "truncated-table", "truncated-header"],
+)
+def test_parse_title_count_rejects_a_bad_vmgi(vmgi: bytes) -> None:
+    with pytest.raises(ValueError):
+        riplib.parse_title_count(vmgi)
+
+
 # --- triage_verdict --------------------------------------------------------------------------
 
 
