@@ -1,0 +1,496 @@
+"""Pure helpers for the Windows ISO tooling (plan D15), plus the thin CLI the PowerShell scripts call.
+
+Stdlib only. The PowerShell scripts run it as
+
+    uv run --no-project --python 3.12 python -I scripts/windows/riplib.py <command> ...
+
+Every decision (PVD parsing, ddrescue totals, the rip gates, key-cache comparison, the triage
+verdict) lives in the functions below; the PowerShell side only runs tools and passes files in.
+Commands print JSON (or, for `triage`, one line) on stdout and exit 1 on a failed gate or bad input.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import struct
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+
+SECTOR = 2048
+PVD_OFFSET = 16 * SECTOR
+
+# The five ddrescue block states, keyed by the mapfile status character.
+MAP_STATUS = {
+    "+": "rescued",
+    "?": "non_tried",
+    "*": "non_trimmed",
+    "/": "non_scraped",
+    "-": "bad_sector",
+}
+UNRESCUED = ("non_tried", "non_trimmed", "non_scraped", "bad_sector")
+
+# Triage thresholds (plan Unit 1 step 0). Hints for picking discs, not the classifier.
+SOFT_RFF_MIN_PCT = 30.0
+PROGRESSIVE_RFF_MAX_PCT = 5.0
+INTERLACED_MIN_PCT = 5.0
+HARD_REPEATED_MIN_PCT = 10.0
+
+
+# --- ISO 9660 primary volume descriptor --------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Pvd:
+    label: str
+    serial: str
+    volume_bytes: int
+
+
+def parse_pvd(sector16: bytes) -> Pvd:
+    """Parse sector 16 of a disc or image: volume label, creation-date serial, volume size.
+
+    The serial is the 16-character volume creation date at offset 813, the field libdvdcss uses in
+    its key-cache directory name. The volume size is the little-endian uint32 at offset 80 x 2048.
+    """
+    if len(sector16) < SECTOR:
+        raise ValueError(f"PVD sector is {len(sector16)} bytes, expected {SECTOR}")
+    if sector16[0] != 1 or sector16[1:6] != b"CD001":
+        raise ValueError("sector 16 is not an ISO 9660 primary volume descriptor")
+    label = sector16[40:72].decode("ascii", "replace").strip(" \x00")
+    serial = sector16[813:829].decode("ascii", "replace")
+    blocks = struct.unpack_from("<I", sector16, 80)[0]
+    return Pvd(label=label, serial=serial, volume_bytes=blocks * SECTOR)
+
+
+def image_cache_dirname(label: str, serial: str) -> str:
+    """The key-cache directory name libdvdcss looks up for an image file (zero disc key)."""
+    return f"{label}-{serial}-0000000000"
+
+
+_STEM_DISALLOWED = re.compile(r"[^A-Za-z0-9 ._'()&,-]")
+
+
+def safe_stem(name: str) -> str:
+    """A file stem from a volume label or a user-given name, with the dvdup filename whitelist.
+
+    Characters outside ``[A-Za-z0-9 ._'()&,-]`` become ``_``; runs of spaces collapse; leading
+    ``-``/``.`` and trailing ``.``/space are stripped; at most 200 characters; never empty.
+    """
+    stem = _STEM_DISALLOWED.sub("_", name)
+    stem = re.sub(" +", " ", stem).strip()
+    stem = stem.lstrip("-. ")
+    stem = stem[:200].rstrip(". ")
+    if not stem:
+        raise ValueError(f"{name!r} leaves no usable file name")
+    return stem
+
+
+# --- ddrescue ----------------------------------------------------------------------------------
+
+_T_LINE = re.compile(
+    r"^\s*(non-tried|rescued|non-trimmed|non-scraped|bad-sector):\s*(\d+)\s*"
+    r"(B|[kMGTPEZYRQ]B|[KMGTPEZYRQ]iB)\s*,",
+    re.MULTILINE,
+)
+_SI = "kMGTPEZYRQ"
+_BINARY = "KMGTPEZYRQ"
+
+
+def _unit_bytes(unit: str) -> int:
+    if unit == "B":
+        return 1
+    if unit.endswith("iB"):
+        return int(1024 ** (_BINARY.index(unit[0]) + 1))
+    return int(1000 ** (_SI.index(unit[0]) + 1))
+
+
+def parse_ddrescuelog_t(text: str) -> dict[str, int]:
+    """Parse `ddrescuelog -t` output into byte totals.
+
+    ddrescuelog rounds to the display unit (8393 MB), so these totals are for display; zero is
+    still exact, but the gates use the mapfile's exact sizes (`parse_mapfile`).
+    """
+    totals: dict[str, int] = {}
+    for match in _T_LINE.finditer(text):
+        key = match.group(1).replace("-", "_")
+        totals[key] = int(match.group(2)) * _unit_bytes(match.group(3))
+    missing = [key for key in ("rescued", *UNRESCUED) if key not in totals]
+    if missing:
+        raise ValueError(f"ddrescuelog -t output lacks {', '.join(missing)}")
+    return totals
+
+
+@dataclass(frozen=True)
+class MapBlock:
+    pos: int
+    size: int
+    status: str
+
+
+@dataclass(frozen=True)
+class Mapfile:
+    current_status: str
+    blocks: tuple[MapBlock, ...]
+
+
+def parse_mapfile(text: str) -> Mapfile:
+    """Parse a GNU ddrescue mapfile: comment lines, the current-status line, then the blocks.
+
+    Blocks must be contiguous from position 0 with a known status, as ddrescue writes them.
+    """
+    data = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if not data:
+        raise ValueError("mapfile has no status line")
+    status_fields = data[0].split()
+    if len(status_fields) not in (2, 3) or len(status_fields[1]) != 1:
+        raise ValueError(f"bad mapfile status line: {data[0]!r}")
+    int(status_fields[0], 0)
+    blocks: list[MapBlock] = []
+    expected = 0
+    for line in data[1:]:
+        fields = line.split()
+        if len(fields) != 3:
+            raise ValueError(f"bad mapfile block line: {line!r}")
+        pos, size, status = int(fields[0], 0), int(fields[1], 0), fields[2]
+        if status not in MAP_STATUS:
+            raise ValueError(f"unknown block status {status!r} in {line!r}")
+        if pos != expected or size <= 0:
+            raise ValueError(f"mapfile block {line!r} does not follow position {expected:#x}")
+        blocks.append(MapBlock(pos=pos, size=size, status=status))
+        expected = pos + size
+    if not blocks:
+        raise ValueError("mapfile has no blocks")
+    return Mapfile(current_status=status_fields[1], blocks=tuple(blocks))
+
+
+def map_totals(mapfile: Mapfile) -> dict[str, int]:
+    """Exact bytes per ddrescue state."""
+    totals = dict.fromkeys(MAP_STATUS.values(), 0)
+    for block in mapfile.blocks:
+        totals[MAP_STATUS[block.status]] += block.size
+    return totals
+
+
+def rip_gates(
+    totals: Mapping[str, int], *, file_bytes: int, pvd_bytes: int, last_sector_nonzero: bool
+) -> list[str]:
+    """The final rip gates; returns one ``"<gate>: <detail>"`` line per failed gate."""
+    failures = [f"{key}: {totals[key]} B not rescued" for key in UNRESCUED if totals[key]]
+    if file_bytes != pvd_bytes:
+        failures.append(f"size: image is {file_bytes} B, the PVD says {pvd_bytes} B")
+    if not last_sector_nonzero:
+        failures.append("last_sector: the image's last PVD sector is missing or all zero")
+    return failures
+
+
+@dataclass(frozen=True)
+class Vob:
+    name: str
+    lba: int
+    size: int
+
+
+def unrescued_vobs(mapfile: Mapfile, vobs: Iterable[Vob]) -> list[str]:
+    """Names of the VOBs whose extent overlaps any block ddrescue has not rescued."""
+    bad = [block for block in mapfile.blocks if block.status != "+"]
+    hit: list[str] = []
+    for vob in vobs:
+        start, end = vob.lba * SECTOR, vob.lba * SECTOR + vob.size
+        overlaps = vob.size and any(b.pos < end and b.pos + b.size > start for b in bad)
+        if overlaps and vob.name not in hit:
+            hit.append(vob.name)
+    return hit
+
+
+# --- key cache ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class KeyCopyPlan:
+    copy: tuple[str, ...]
+    identical: tuple[str, ...]
+    conflicts: tuple[str, ...]
+    extra: tuple[str, ...]
+
+
+def plan_key_copy(source: Mapping[str, bytes], destination: Mapping[str, bytes]) -> KeyCopyPlan:
+    """Compare a fresh key cache with an archived one (relative path -> bytes).
+
+    Missing files are copied; byte-identical ones are left alone; a differing file is a conflict and
+    is never overwritten; files only in the destination are reported as extra.
+    """
+    return KeyCopyPlan(
+        copy=tuple(sorted(k for k in source if k not in destination)),
+        identical=tuple(sorted(k for k in source if destination.get(k) == source[k])),
+        conflicts=tuple(
+            sorted(k for k in source if k in destination and destination[k] != source[k])
+        ),
+        extra=tuple(sorted(k for k in destination if k not in source)),
+    )
+
+
+# --- triage ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Prior:
+    frames: int
+    rff_pct: float
+    prog_pct: float
+
+
+def summarize_prior(text: str) -> Prior:
+    """Summarize ffprobe ``-show_entries frame=interlaced_frame,top_field_first,repeat_pict
+    -of compact=p=0`` output: share of frames with repeat_pict > 0 and with interlaced_frame = 0."""
+    frames = rff = progressive = 0
+    for line in text.splitlines():
+        fields = dict(part.split("=", 1) for part in line.strip().split("|") if "=" in part)
+        if "repeat_pict" not in fields or "interlaced_frame" not in fields:
+            continue
+        frames += 1
+        rff += int(fields["repeat_pict"]) > 0
+        progressive += fields["interlaced_frame"] == "0"
+    if not frames:
+        raise ValueError("ffprobe output has no frames")
+    return Prior(frames=frames, rff_pct=100.0 * rff / frames, prog_pct=100.0 * progressive / frames)
+
+
+@dataclass(frozen=True)
+class IdetStats:
+    frames: int
+    tff: int
+    bff: int
+    repeated: int
+
+    @property
+    def interlaced_pct(self) -> float:
+        return 100.0 * (self.tff + self.bff) / self.frames if self.frames else 0.0
+
+    @property
+    def repeated_pct(self) -> float:
+        return 100.0 * self.repeated / self.frames if self.frames else 0.0
+
+
+def summarize_idet(text: str) -> IdetStats:
+    """Sum ffmpeg ``idet,metadata=mode=print`` per-frame verdicts (never the end-of-run summary)."""
+    frames = tff = bff = repeated = 0
+    for line in text.splitlines():
+        key, _, value = line.strip().partition("=")
+        if key == "lavfi.idet.multiple.current_frame":
+            frames += 1
+            tff += value == "tff"
+            bff += value == "bff"
+        elif key == "lavfi.idet.repeated.current_frame":
+            repeated += value in ("top", "bottom")
+    if not frames:
+        raise ValueError("idet output has no per-frame verdicts")
+    return IdetStats(frames=frames, tff=tff, bff=bff, repeated=repeated)
+
+
+def triage_verdict(rff_pct: float, prog_pct: float, idet: IdetStats) -> str:
+    """A pre-rip hint from the ffprobe prior and idet pass 1 (plan Unit 1 step 0 rules).
+
+    ``prog_pct`` is reported next to the verdict; none of the rules uses it.
+    """
+    if idet.interlaced_pct >= INTERLACED_MIN_PCT:
+        if idet.repeated_pct >= HARD_REPEATED_MIN_PCT:
+            return "hard_telecine-like"
+        return "interlaced-like"
+    if rff_pct >= SOFT_RFF_MIN_PCT:
+        return "soft_telecine"
+    if rff_pct < PROGRESSIVE_RFF_MAX_PCT:
+        return "progressive"
+    return "unclear"
+
+
+# --- CLI ---------------------------------------------------------------------------------------
+
+
+def _print_json(obj: object) -> None:
+    print(json.dumps(obj, indent=2))
+
+
+def _read_sector(path: Path, offset: int) -> bytes:
+    with path.open("rb") as f:
+        f.seek(offset)
+        return f.read(SECTOR)
+
+
+def _cmd_pvd(args: argparse.Namespace) -> int:
+    pvd = parse_pvd(_read_sector(Path(args.path), args.offset))
+    _print_json(
+        {
+            **asdict(pvd),
+            "image_cache_dirname": image_cache_dirname(pvd.label, pvd.serial),
+            "stem": safe_stem(args.name if args.name else pvd.label),
+        }
+    )
+    return 0
+
+
+def _cmd_ddrescuelog_t(args: argparse.Namespace) -> int:
+    _print_json(parse_ddrescuelog_t(Path(args.path).read_text(encoding="utf-8", errors="replace")))
+    return 0
+
+
+def _cmd_gates(args: argparse.Namespace) -> int:
+    iso = Path(args.iso)
+    mapfile = parse_mapfile(Path(args.map).read_text(encoding="utf-8"))
+    totals = map_totals(mapfile)
+    file_bytes = iso.stat().st_size
+    last_sector_nonzero = False
+    if args.pvd_bytes >= SECTOR and file_bytes >= args.pvd_bytes:
+        last_sector_nonzero = any(_read_sector(iso, args.pvd_bytes - SECTOR))
+    vobs: list[Vob] = []
+    if args.keys_json:
+        keys = json.loads(Path(args.keys_json).read_text(encoding="utf-8"))
+        vobs = [Vob(name=v["name"], lba=v["lba"], size=v["size"]) for v in keys["vobs"]]
+    failures = rip_gates(
+        totals,
+        file_bytes=file_bytes,
+        pvd_bytes=args.pvd_bytes,
+        last_sector_nonzero=last_sector_nonzero,
+    )
+    _print_json(
+        {
+            "ok": not failures,
+            "failures": failures,
+            "totals": totals,
+            "mapfile_status": mapfile.current_status,
+            "file_bytes": file_bytes,
+            "pvd_bytes": args.pvd_bytes,
+            "last_sector_nonzero": last_sector_nonzero,
+            "unrescued_vobs": unrescued_vobs(mapfile, vobs),
+        }
+    )
+    return 1 if failures else 0
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    if not root.is_dir():
+        return {}
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def _cmd_copy_keys(args: argparse.Namespace) -> int:
+    # The archived set is the title-key files plus original-cache-dir.txt. libdvdcss's
+    # CACHEDIR.TAG is not a key file and is not archived (libdvdcss writes a fresh one anyway).
+    cache_root, dest = Path(args.cache_root), Path(args.dest)
+    keys = _tree(cache_root / args.cache_dir)
+    if not keys:
+        raise ValueError(f"no key files in {cache_root / args.cache_dir}")
+    source = {f"{args.image_dirname}/{name}": data for name, data in keys.items()}
+    source["original-cache-dir.txt"] = f"{args.cache_dir}\n".encode()
+    plan = plan_key_copy(source, _tree(dest))
+    if not plan.conflicts:
+        for rel in plan.copy:
+            target = dest / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as f:  # never overwrite
+                f.write(source[rel])
+    _print_json({**asdict(plan), "key_files": len(keys), "dest": str(dest)})
+    return 1 if plan.conflicts else 0
+
+
+_TRIAGE_FIELDS = [
+    "timestamp", "label", "serial", "title", "duration_s", "prior_frames", "rff_pct", "prog_pct",
+    "idet_frames", "idet_interlaced_pct", "idet_repeated_pct", "verdict",
+]  # fmt: skip
+
+
+def _cmd_triage(args: argparse.Namespace) -> int:
+    prior = summarize_prior(Path(args.prior).read_text(encoding="utf-8", errors="replace"))
+    idet_text = "\n".join(Path(p).read_text(encoding="utf-8", errors="replace") for p in args.idet)
+    idet = summarize_idet(idet_text)
+    verdict = triage_verdict(prior.rff_pct, prior.prog_pct, idet)
+    row = {
+        "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "label": args.label,
+        "serial": args.serial,
+        "title": args.title,
+        "duration_s": f"{args.duration:.1f}",
+        "prior_frames": prior.frames,
+        "rff_pct": f"{prior.rff_pct:.1f}",
+        "prog_pct": f"{prior.prog_pct:.1f}",
+        "idet_frames": idet.frames,
+        "idet_interlaced_pct": f"{idet.interlaced_pct:.2f}",
+        "idet_repeated_pct": f"{idet.repeated_pct:.2f}",
+        "verdict": verdict,
+    }
+    print(
+        f"{args.label} title {args.title} ({args.duration / 60:.1f} min): {verdict} | "
+        f"rff {row['rff_pct']}% prog {row['prog_pct']}% ({prior.frames} frames) | "
+        f"idet interlaced {row['idet_interlaced_pct']}% repeated {row['idet_repeated_pct']}% "
+        f"({idet.frames} frames)"
+    )
+    if args.csv:
+        csv_path = Path(args.csv)
+        new = not csv_path.exists()
+        with csv_path.open("a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=_TRIAGE_FIELDS)
+            if new:
+                writer.writeheader()
+            writer.writerow(row)
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="riplib.py", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("pvd", help="parse the PVD at --offset of a file (sector dump or image)")
+    p.add_argument("path")
+    p.add_argument("--offset", type=int, default=0)
+    p.add_argument("--name", help="stem override (still whitelisted)")
+    p.set_defaults(func=_cmd_pvd)
+
+    p = sub.add_parser("ddrescuelog-t", help="parse saved `ddrescuelog -t` output")
+    p.add_argument("path")
+    p.set_defaults(func=_cmd_ddrescuelog_t)
+
+    p = sub.add_parser("gates", help="final rip gates from the mapfile and the image")
+    p.add_argument("--iso", required=True)
+    p.add_argument("--map", required=True)
+    p.add_argument("--pvd-bytes", type=int, required=True)
+    p.add_argument("--keys-json", help="dvdcss_keys.py output, to name VOBs hit by bad blocks")
+    p.set_defaults(func=_cmd_gates)
+
+    p = sub.add_parser(
+        "copy-keys", help="archive a key cache under its image name, never overwrite"
+    )
+    p.add_argument("--cache-root", required=True, help="the DVDCSS_CACHE directory")
+    p.add_argument("--cache-dir", required=True, help="the <label>-<serial>-<diskkey> subdirectory")
+    p.add_argument("--dest", required=True, help="<stem>.dvdcss")
+    p.add_argument("--image-dirname", required=True)
+    p.set_defaults(func=_cmd_copy_keys)
+
+    p = sub.add_parser("triage", help="pre-rip triage verdict; prints one line")
+    p.add_argument("--prior", required=True)
+    p.add_argument("--idet", required=True, action="append")
+    p.add_argument("--label", required=True)
+    p.add_argument("--serial", required=True)
+    p.add_argument("--title", type=int, required=True)
+    p.add_argument("--duration", type=float, required=True)
+    p.add_argument("--csv")
+    p.set_defaults(func=_cmd_triage)
+
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"riplib.py {args.command}: error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

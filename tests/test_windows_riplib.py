@@ -1,0 +1,377 @@
+"""Tests for scripts/windows/riplib.py, the pure helpers behind the Windows ISO tooling (plan D15).
+
+riplib.py is a standalone stdlib script (run with `uv run --no-project ... python -I`), not part of
+the dvdup package, so it is loaded from its file path here.
+"""
+
+import importlib.util
+import struct
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+_RIPLIB_PATH = Path(__file__).resolve().parents[1] / "scripts" / "windows" / "riplib.py"
+
+
+def _load_riplib() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("riplib", _RIPLIB_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["riplib"] = module  # dataclasses resolve their module through sys.modules
+    spec.loader.exec_module(module)
+    return module
+
+
+riplib = _load_riplib()
+
+
+def _pvd_sector(label: bytes, blocks: int, created: bytes) -> bytes:
+    """A synthetic ISO 9660 primary volume descriptor (ECMA-119 field offsets)."""
+    sector = bytearray(2048)
+    sector[0] = 1
+    sector[1:6] = b"CD001"
+    sector[6] = 1
+    sector[40:72] = label.ljust(32, b" ")
+    struct.pack_into("<I", sector, 80, blocks)
+    struct.pack_into(">I", sector, 84, blocks)
+    struct.pack_into("<H", sector, 128, 2048)
+    sector[813:830] = created
+    return bytes(sector)
+
+
+# --- parse_pvd -------------------------------------------------------------------------------
+
+
+def test_parse_pvd_reads_label_serial_and_volume_bytes() -> None:
+    sector = _pvd_sector(b"SOME_DISC_LABEL", 4_098_336, b"1999080217294000\x00")
+
+    pvd = riplib.parse_pvd(sector)
+
+    assert pvd == riplib.Pvd(
+        label="SOME_DISC_LABEL", serial="1999080217294000", volume_bytes=8_393_392_128
+    )
+
+
+@pytest.mark.parametrize(
+    "sector",
+    [
+        bytes(2048),  # all zero: no CD001 identifier
+        _pvd_sector(b"X", 1, b"1999080217294000\x00")[:1024],  # truncated read
+        b"\x02" + _pvd_sector(b"X", 1, b"1999080217294000\x00")[1:],  # supplementary, not primary
+    ],
+    ids=["zeroes", "short", "not-primary"],
+)
+def test_parse_pvd_rejects_a_sector_that_is_not_a_primary_volume_descriptor(sector: bytes) -> None:
+    with pytest.raises(ValueError):
+        riplib.parse_pvd(sector)
+
+
+# --- image_cache_dirname ---------------------------------------------------------------------
+
+
+def test_image_cache_dirname_uses_the_zero_disc_key_libdvdcss_uses_for_an_image() -> None:
+    assert (
+        riplib.image_cache_dirname("SOME_TITLE", "2000102812240400")
+        == "SOME_TITLE-2000102812240400-0000000000"
+    )
+
+
+# --- safe_stem -------------------------------------------------------------------------------
+
+
+def test_safe_stem_keeps_a_plain_volume_label() -> None:
+    assert riplib.safe_stem("SOME_DISC_LABEL") == "SOME_DISC_LABEL"
+
+
+def test_safe_stem_replaces_path_characters_and_strips_leading_dots_and_dashes() -> None:
+    assert riplib.safe_stem("-.x/y:z  w") == "x_y_z w"
+
+
+@pytest.mark.parametrize("name", ["", "...", "  ", "-.-"])
+def test_safe_stem_rejects_a_name_that_sanitizes_to_nothing(name: str) -> None:
+    with pytest.raises(ValueError):
+        riplib.safe_stem(name)
+
+
+# --- parse_ddrescuelog_t ---------------------------------------------------------------------
+
+# `ddrescuelog -t` on the complete 2026-11-03 mapfile of a real dual-layer disc (verbatim).
+DDRESCUELOG_T_COMPLETE = """\
+   current pos:    8393 MB,  current status: finished
+mapfile extent:    8393 MB,  in       1 area(s)
+
+     non-tried:        0 B,  in       0 area(s)  (  0%)
+       rescued:    8393 MB,  in       1 area(s)  (100%)
+   non-trimmed:        0 B,  in       0 area(s)  (  0%)
+   non-scraped:        0 B,  in       0 area(s)  (  0%)
+    bad-sector:        0 B,  in       0 area(s)  (  0%)
+"""
+
+
+def test_parse_ddrescuelog_t_reads_the_totals_of_a_complete_rescue() -> None:
+    assert riplib.parse_ddrescuelog_t(DDRESCUELOG_T_COMPLETE) == {
+        "rescued": 8_393_000_000,
+        "non_tried": 0,
+        "non_trimmed": 0,
+        "non_scraped": 0,
+        "bad_sector": 0,
+    }
+
+
+def test_parse_ddrescuelog_t_scales_si_and_binary_units() -> None:
+    text = """\
+     non-tried:       58 MB,  in       1 area(s)  (  0%)
+       rescued:        8 GB,  in       2 area(s)  ( 99%)
+   non-trimmed:     4096 B,  in       1 area(s)  (  0%)
+   non-scraped:       12 kB,  in       1 area(s)  (  0%)
+    bad-sector:        6 KiB,  in       3 area(s)  (  0%)
+"""
+    assert riplib.parse_ddrescuelog_t(text) == {
+        "rescued": 8_000_000_000,
+        "non_tried": 58_000_000,
+        "non_trimmed": 4096,
+        "non_scraped": 12_000,
+        "bad_sector": 6 * 1024,
+    }
+
+
+def test_parse_ddrescuelog_t_rejects_output_missing_a_total() -> None:
+    without_bad_sector = DDRESCUELOG_T_COMPLETE.replace("bad-sector", "bad-whatever")
+    with pytest.raises(ValueError):
+        riplib.parse_ddrescuelog_t(without_bad_sector)
+
+
+# --- parse_mapfile / map_totals --------------------------------------------------------------
+
+MAPFILE_COMPLETE = """\
+# Mapfile. Created by GNU ddrescue version 1.30
+# Command line: ddrescue -b 2048 -n /dev/sr0 DISC.raw.iso DISC.map
+# Start time:   2026-11-03 03:55:14
+# Current time: 2026-11-03 04:30:38
+# Finished
+# current_pos  current_status  current_pass
+0x1F4480000     +               1
+#      pos        size  status
+0x00000000  0x1F4490000  +
+"""
+
+MAPFILE_INTERRUPTED = """\
+# Mapfile. Created by GNU ddrescue version 1.30
+# Command line: ddrescue -b 2048 -n /dev/sr0 DISC.raw.iso DISC.map
+# Start time:   2026-11-03 03:55:14
+# Current time: 2026-11-03 04:30:14
+# Copying non-tried blocks... Pass 1 (forwards)
+# current_pos  current_status  current_pass
+0x1F0C50000     ?               1
+#      pos        size  status
+0x00000000  0x1F0C60000  +
+0x1F0C60000  0x03830000  ?
+"""
+
+
+def test_parse_mapfile_reads_the_status_line_and_blocks() -> None:
+    assert riplib.parse_mapfile(MAPFILE_INTERRUPTED) == riplib.Mapfile(
+        current_status="?",
+        blocks=(
+            riplib.MapBlock(pos=0, size=0x1F0C60000, status="+"),
+            riplib.MapBlock(pos=0x1F0C60000, size=0x03830000, status="?"),
+        ),
+    )
+
+
+def test_map_totals_counts_exact_bytes_per_status() -> None:
+    assert riplib.map_totals(riplib.parse_mapfile(MAPFILE_COMPLETE)) == {
+        "rescued": 8_393_392_128,
+        "non_tried": 0,
+        "non_trimmed": 0,
+        "non_scraped": 0,
+        "bad_sector": 0,
+    }
+    assert riplib.map_totals(riplib.parse_mapfile(MAPFILE_INTERRUPTED)) == {
+        "rescued": 0x1F0C60000,
+        "non_tried": 0x03830000,
+        "non_trimmed": 0,
+        "non_scraped": 0,
+        "bad_sector": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# only comments\n",
+        MAPFILE_INTERRUPTED.replace("0x1F0C60000  0x03830000  ?", "0x1F0C70000  0x03830000  ?"),
+        MAPFILE_INTERRUPTED.replace("0x03830000  ?", "0x03830000  X"),
+    ],
+    ids=["no-blocks", "gap-between-blocks", "unknown-status"],
+)
+def test_parse_mapfile_rejects_a_malformed_mapfile(text: str) -> None:
+    with pytest.raises(ValueError):
+        riplib.parse_mapfile(text)
+
+
+# --- rip_gates -------------------------------------------------------------------------------
+
+ALL_RESCUED = {
+    "rescued": 8_393_392_128,
+    "non_tried": 0,
+    "non_trimmed": 0,
+    "non_scraped": 0,
+    "bad_sector": 0,
+}
+
+
+def test_rip_gates_pass_a_complete_full_size_image() -> None:
+    gates = riplib.rip_gates(
+        ALL_RESCUED, file_bytes=8_393_392_128, pvd_bytes=8_393_392_128, last_sector_nonzero=True
+    )
+    assert gates == []
+
+
+def test_rip_gates_name_every_failed_gate() -> None:
+    totals = dict(ALL_RESCUED, rescued=8_393_390_080, bad_sector=2048)
+
+    gates = riplib.rip_gates(
+        totals, file_bytes=8_393_390_080, pvd_bytes=8_393_392_128, last_sector_nonzero=False
+    )
+
+    assert [gate.split(":")[0] for gate in gates] == ["bad_sector", "size", "last_sector"]
+
+
+# --- unrescued_vobs --------------------------------------------------------------------------
+
+VOBS = [
+    riplib.Vob(name="VTS_02_4.VOB", lba=2_054_960, size=1_073_739_776),
+    riplib.Vob(name="VTS_02_5.VOB", lba=2_579_247, size=1_073_739_776),
+]
+
+
+def test_unrescued_vobs_names_the_vob_an_unrescued_block_falls_in() -> None:
+    mapfile = riplib.Mapfile(
+        current_status="+",
+        blocks=(
+            riplib.MapBlock(pos=0, size=2_579_300 * 2048, status="+"),
+            riplib.MapBlock(pos=2_579_300 * 2048, size=2048, status="-"),
+            riplib.MapBlock(pos=2_579_301 * 2048, size=1_000_000 * 2048, status="+"),
+        ),
+    )
+    assert riplib.unrescued_vobs(mapfile, VOBS) == ["VTS_02_5.VOB"]
+
+
+def test_unrescued_vobs_ignores_unrescued_blocks_outside_every_vob() -> None:
+    mapfile = riplib.Mapfile(
+        current_status="+",
+        blocks=(
+            riplib.MapBlock(pos=0, size=2048, status="-"),
+            riplib.MapBlock(pos=2048, size=2_054_959 * 2048, status="+"),
+            riplib.MapBlock(pos=2_054_960 * 2048, size=1_048_576 * 2048, status="+"),
+        ),
+    )
+    assert riplib.unrescued_vobs(mapfile, VOBS) == []
+
+
+# --- plan_key_copy ---------------------------------------------------------------------------
+
+SOURCE_KEYS = {
+    "CACHEDIR.TAG": b"Signature: tag\n",
+    "original-cache-dir.txt": b"DISC-2000102812240400-17a487205e\n",
+    "DISC-2000102812240400-0000000000/0000036f47": b"db:fd:58:70:b9\r\r\n",
+}
+
+
+def test_plan_key_copy_copies_everything_into_an_empty_destination() -> None:
+    assert riplib.plan_key_copy(SOURCE_KEYS, {}) == riplib.KeyCopyPlan(
+        copy=tuple(sorted(SOURCE_KEYS)), identical=(), conflicts=(), extra=()
+    )
+
+
+def test_plan_key_copy_leaves_byte_identical_files_alone() -> None:
+    assert riplib.plan_key_copy(SOURCE_KEYS, dict(SOURCE_KEYS)) == riplib.KeyCopyPlan(
+        copy=(), identical=tuple(sorted(SOURCE_KEYS)), conflicts=(), extra=()
+    )
+
+
+def test_plan_key_copy_reports_a_differing_key_as_a_conflict_and_never_copies_it() -> None:
+    key = "DISC-2000102812240400-0000000000/0000036f47"
+    destination = {key: b"00:00:00:00:00\r\r\n", "DISC-2000102812240400-0000000000/1": b"x"}
+
+    plan = riplib.plan_key_copy(SOURCE_KEYS, destination)
+
+    assert plan == riplib.KeyCopyPlan(
+        copy=("CACHEDIR.TAG", "original-cache-dir.txt"),
+        identical=(),
+        conflicts=(key,),
+        extra=("DISC-2000102812240400-0000000000/1",),
+    )
+
+
+# --- summarize_prior / summarize_idet --------------------------------------------------------
+
+
+def test_summarize_prior_counts_repeat_flags_and_progressive_frames() -> None:
+    text = (
+        "interlaced_frame=0|top_field_first=1|repeat_pict=1|\n"
+        "interlaced_frame=0|top_field_first=1|repeat_pict=0|\n"
+        "interlaced_frame=1|top_field_first=1|repeat_pict=0|\n"
+        "interlaced_frame=0|top_field_first=0|repeat_pict=1|\n"
+    )
+    assert riplib.summarize_prior(text) == riplib.Prior(frames=4, rff_pct=50.0, prog_pct=75.0)
+
+
+def test_summarize_prior_rejects_output_without_frames() -> None:
+    with pytest.raises(ValueError):
+        riplib.summarize_prior("\n")
+
+
+IDET_TWO_FRAMES = """\
+frame:0    pts:0       pts_time:0
+lavfi.idet.repeated.current_frame=top
+lavfi.idet.repeated.neither=0.00
+lavfi.idet.single.current_frame=tff
+lavfi.idet.multiple.current_frame=tff
+lavfi.idet.multiple.tff=1.00
+frame:1    pts:4504    pts_time:0.0500444
+lavfi.idet.repeated.current_frame=neither
+lavfi.idet.single.current_frame=progressive
+lavfi.idet.multiple.current_frame=progressive
+lavfi.idet.multiple.tff=1.00
+"""
+
+
+def test_summarize_idet_sums_the_per_frame_multiple_and_repeated_verdicts() -> None:
+    stats = riplib.summarize_idet(IDET_TWO_FRAMES)
+
+    assert stats == riplib.IdetStats(frames=2, tff=1, bff=0, repeated=1)
+    assert (stats.interlaced_pct, stats.repeated_pct) == (50.0, 50.0)
+
+
+def test_summarize_idet_rejects_output_without_frames() -> None:
+    with pytest.raises(ValueError):
+        riplib.summarize_idet("frame:0    pts:0       pts_time:0\n")
+
+
+# --- triage_verdict --------------------------------------------------------------------------
+
+
+def _idet(interlaced_per_10k: int, repeated_per_10k: int) -> object:
+    return riplib.IdetStats(frames=10_000, tff=interlaced_per_10k, bff=0, repeated=repeated_per_10k)
+
+
+@pytest.mark.parametrize(
+    ("rff_pct", "interlaced", "repeated", "verdict"),
+    [
+        (30.0, 499, 0, "soft_telecine"),  # rff at its 30% floor, interlaced just under 5%
+        (29.99, 0, 0, "unclear"),  # rff just under the soft-telecine floor, above 5%
+        (4.99, 499, 0, "progressive"),  # both just under 5%
+        (5.0, 0, 0, "unclear"),  # rff at 5% is no longer progressive
+        (40.0, 500, 1000, "hard_telecine-like"),  # interlaced at 5%, repeated at 10%
+        (0.0, 500, 999, "interlaced-like"),  # repeated just under 10%
+        (50.0, 500, 0, "interlaced-like"),  # combing overrides a high rff
+    ],
+)
+def test_triage_verdict_applies_each_rule_at_its_boundary(
+    rff_pct: float, interlaced: int, repeated: int, verdict: str
+) -> None:
+    assert riplib.triage_verdict(rff_pct, 100.0, _idet(interlaced, repeated)) == verdict
