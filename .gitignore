@@ -218,3 +218,24 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- dvdup (plan dvd-pipeline_3f9c2e71, D11) ---
+# Pipeline working and output directories (disc images, intermediates, finished MKVs)
+work/
+out/
+# Plans are local-only
+plans/
+# Private sandbox bundle: copies of ~/.claude content (see CLAUDE.local.md) and per-machine settings
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/references/
+.claude/agents/
+.claude/memory/
+.claude/hooks/
+.claude/skills/
+.claude/bookmarks/
+# work_tracking event-log hook output (sandbox bundle)
+.wt/
+# Captures the user chooses not to publish
+tests/fixtures/_private/
+research/results/_private/
