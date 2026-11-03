@@ -91,6 +91,21 @@ def safe_stem(name: str) -> str:
     return stem
 
 
+GENERIC_LABELS = frozenset({"DVD_VIDEO", "DVDVIDEO", "DVD", "VIDEO_TS", "DISC"})
+
+
+def is_generic_label(label: str) -> bool:
+    """True for a volume label that does not name the disc: an authoring tool's default (any case)
+    or one that `safe_stem` cannot turn into a file name. Such a disc needs ``-Name``."""
+    if label.strip().upper() in GENERIC_LABELS:
+        return True
+    try:
+        safe_stem(label)
+    except ValueError:
+        return True
+    return False
+
+
 # --- ddrescue ----------------------------------------------------------------------------------
 
 _T_LINE = re.compile(
@@ -182,15 +197,60 @@ def map_totals(mapfile: Mapfile) -> dict[str, int]:
 
 
 def rip_gates(
-    totals: Mapping[str, int], *, file_bytes: int, pvd_bytes: int, last_sector_nonzero: bool
+    totals: Mapping[str, int],
+    *,
+    file_bytes: int,
+    pvd_bytes: int,
+    last_sector_nonzero: bool,
+    first_nonzero_trailing_sector: int | None,
 ) -> list[str]:
-    """The final rip gates; returns one ``"<gate>: <detail>"`` line per failed gate."""
+    """The final rip gates; returns one ``"<gate>: <detail>"`` line per failed gate.
+
+    A short image fails. Bytes past the PVD volume pass only if they are all zero: a drive may
+    report a capacity a few sectors beyond the volume and return zeros there (a test disc, 2026-11-03:
+    16 zero sectors after the UDF anchor in the volume's last sector). Any non-zero byte there
+    fails, named by ``first_nonzero_trailing_sector`` (absolute sector number; see `scan_tail`).
+    """
     failures = [f"{key}: {totals[key]} B not rescued" for key in UNRESCUED if totals[key]]
-    if file_bytes != pvd_bytes:
+    if file_bytes < pvd_bytes:
         failures.append(f"size: image is {file_bytes} B, the PVD says {pvd_bytes} B")
+    if first_nonzero_trailing_sector is not None:
+        failures.append(
+            f"trailing: sector {first_nonzero_trailing_sector} past the PVD volume "
+            f"({pvd_bytes // SECTOR} sectors) is not all zero"
+        )
     if not last_sector_nonzero:
         failures.append("last_sector: the image's last PVD sector is missing or all zero")
     return failures
+
+
+@dataclass(frozen=True)
+class Tail:
+    sectors: int
+    zero_sectors: int
+    first_nonzero_sector: int | None
+
+
+def scan_tail(path: Path, volume_bytes: int) -> Tail:
+    """Scan an image past ``volume_bytes`` (the PVD volume) sector by sector.
+
+    Returns the number of trailing sectors (a final partial sector counts), how many of them are
+    all zero, and the absolute number of the first sector holding a non-zero byte (or None).
+    """
+    sectors = zero_sectors = 0
+    first_nonzero: int | None = None
+    with path.open("rb") as f:
+        f.seek(volume_bytes)
+        sector_no = volume_bytes // SECTOR
+        while chunk := f.read(SECTOR):
+            if any(chunk):
+                if first_nonzero is None:
+                    first_nonzero = sector_no
+            else:
+                zero_sectors += 1
+            sectors += 1
+            sector_no += 1
+    return Tail(sectors=sectors, zero_sectors=zero_sectors, first_nonzero_sector=first_nonzero)
 
 
 @dataclass(frozen=True)
@@ -350,11 +410,17 @@ def _read_sector(path: Path, offset: int) -> bytes:
 
 def _cmd_pvd(args: argparse.Namespace) -> int:
     pvd = parse_pvd(_read_sector(Path(args.path), args.offset))
+    generic = is_generic_label(pvd.label)
+    if args.name:
+        stem: str | None = safe_stem(args.name)
+    else:
+        stem = None if generic else safe_stem(pvd.label)
     _print_json(
         {
             **asdict(pvd),
             "image_cache_dirname": image_cache_dirname(pvd.label, pvd.serial),
-            "stem": safe_stem(args.name if args.name else pvd.label),
+            "generic_label": generic,
+            "stem": stem,
         }
     )
     return 0
@@ -378,6 +444,7 @@ def _cmd_gates(args: argparse.Namespace) -> int:
     last_sector_nonzero = False
     if args.pvd_bytes >= SECTOR and file_bytes >= args.pvd_bytes:
         last_sector_nonzero = any(_read_sector(iso, args.pvd_bytes - SECTOR))
+    tail = scan_tail(iso, args.pvd_bytes)
     vobs: list[Vob] = []
     if args.keys_json:
         keys = json.loads(Path(args.keys_json).read_text(encoding="utf-8"))
@@ -387,6 +454,7 @@ def _cmd_gates(args: argparse.Namespace) -> int:
         file_bytes=file_bytes,
         pvd_bytes=args.pvd_bytes,
         last_sector_nonzero=last_sector_nonzero,
+        first_nonzero_trailing_sector=tail.first_nonzero_sector,
     )
     _print_json(
         {
@@ -397,6 +465,9 @@ def _cmd_gates(args: argparse.Namespace) -> int:
             "file_bytes": file_bytes,
             "pvd_bytes": args.pvd_bytes,
             "last_sector_nonzero": last_sector_nonzero,
+            "trailing_sectors": tail.sectors,
+            "trailing_zero_sectors": tail.zero_sectors,
+            "first_nonzero_trailing_sector": tail.first_nonzero_sector,
             "unrescued_vobs": unrescued_vobs(mapfile, vobs),
         }
     )

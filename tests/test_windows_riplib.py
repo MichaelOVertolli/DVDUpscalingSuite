@@ -95,6 +95,24 @@ def test_safe_stem_rejects_a_name_that_sanitizes_to_nothing(name: str) -> None:
         riplib.safe_stem(name)
 
 
+# --- is_generic_label ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["DVD_VIDEO", "dvd_video", "DVDVIDEO", "DVD", "VIDEO_TS", "Disc", " DVD_VIDEO ", "", "..."],
+)
+def test_is_generic_label_flags_authoring_defaults_and_labels_that_sanitize_to_nothing(
+    label: str,
+) -> None:
+    assert riplib.is_generic_label(label) is True
+
+
+@pytest.mark.parametrize("label", ["FILM_A_16X9LB", "DVD_VIDEO_2", "DISC_1"])
+def test_is_generic_label_accepts_a_label_that_names_the_disc(label: str) -> None:
+    assert riplib.is_generic_label(label) is False
+
+
 # --- parse_ddrescuelog_t ---------------------------------------------------------------------
 
 # `ddrescuelog -t` on the complete 2026-11-03 mapfile of a real dual-layer disc (verbatim).
@@ -225,19 +243,99 @@ ALL_RESCUED = {
 
 def test_rip_gates_pass_a_complete_full_size_image() -> None:
     gates = riplib.rip_gates(
-        ALL_RESCUED, file_bytes=8_393_392_128, pvd_bytes=8_393_392_128, last_sector_nonzero=True
+        ALL_RESCUED,
+        file_bytes=8_393_392_128,
+        pvd_bytes=8_393_392_128,
+        last_sector_nonzero=True,
+        first_nonzero_trailing_sector=None,
     )
     assert gates == []
 
 
 def test_rip_gates_name_every_failed_gate() -> None:
+    # A short image: one sector less than the PVD volume (and that sector bad in the mapfile).
     totals = dict(ALL_RESCUED, rescued=8_393_390_080, bad_sector=2048)
 
     gates = riplib.rip_gates(
-        totals, file_bytes=8_393_390_080, pvd_bytes=8_393_392_128, last_sector_nonzero=False
+        totals,
+        file_bytes=8_393_390_080,
+        pvd_bytes=8_393_392_128,
+        last_sector_nonzero=False,
+        first_nonzero_trailing_sector=None,
     )
 
     assert [gate.split(":")[0] for gate in gates] == ["bad_sector", "size", "last_sector"]
+
+
+# a test disc (2026-11-03): 2,135,696 PVD sectors, the drive returned 16 more, all zero.
+NET_PVD_BYTES = 2_135_696 * 2048
+NET_FILE_BYTES = 2_135_712 * 2048
+NET_RESCUED = dict(ALL_RESCUED, rescued=NET_FILE_BYTES)
+
+
+def test_rip_gates_pass_an_image_with_all_zero_sectors_past_the_volume() -> None:
+    gates = riplib.rip_gates(
+        NET_RESCUED,
+        file_bytes=NET_FILE_BYTES,
+        pvd_bytes=NET_PVD_BYTES,
+        last_sector_nonzero=True,
+        first_nonzero_trailing_sector=None,
+    )
+    assert gates == []
+
+
+def test_rip_gates_fail_non_zero_data_past_the_volume_naming_its_first_sector() -> None:
+    gates = riplib.rip_gates(
+        NET_RESCUED,
+        file_bytes=NET_FILE_BYTES,
+        pvd_bytes=NET_PVD_BYTES,
+        last_sector_nonzero=True,
+        first_nonzero_trailing_sector=2_135_701,
+    )
+    assert gates == [
+        "trailing: sector 2135701 past the PVD volume (2135696 sectors) is not all zero"
+    ]
+
+
+# --- scan_tail -------------------------------------------------------------------------------
+
+VOLUME_SECTORS = 4  # a tiny synthetic "volume": non-zero data, then whatever follows it
+
+
+def _image(tmp_path: Path, tail: bytes) -> Path:
+    path = tmp_path / "disc.raw.iso"
+    path.write_bytes(b"\xff" * (VOLUME_SECTORS * 2048) + tail)
+    return path
+
+
+def test_scan_tail_counts_all_zero_sectors_past_the_volume(tmp_path: Path) -> None:
+    image = _image(tmp_path, bytes(16 * 2048))
+
+    assert riplib.scan_tail(image, VOLUME_SECTORS * 2048) == riplib.Tail(
+        sectors=16, zero_sectors=16, first_nonzero_sector=None
+    )
+
+
+def test_scan_tail_names_the_first_sector_holding_a_non_zero_byte(tmp_path: Path) -> None:
+    tail = bytearray(16 * 2048)
+    tail[9 * 2048 + 2047] = 1  # the last byte of the 10th trailing sector
+    tail[12 * 2048] = 1
+    image = _image(tmp_path, bytes(tail))
+
+    assert riplib.scan_tail(image, VOLUME_SECTORS * 2048) == riplib.Tail(
+        sectors=16, zero_sectors=14, first_nonzero_sector=VOLUME_SECTORS + 9
+    )
+
+
+@pytest.mark.parametrize("volume_sectors", [VOLUME_SECTORS, VOLUME_SECTORS + 1])
+def test_scan_tail_finds_nothing_past_the_end_of_an_exact_or_short_image(
+    tmp_path: Path, volume_sectors: int
+) -> None:
+    image = _image(tmp_path, b"")
+
+    assert riplib.scan_tail(image, volume_sectors * 2048) == riplib.Tail(
+        sectors=0, zero_sectors=0, first_nonzero_sector=None
+    )
 
 
 # --- unrescued_vobs --------------------------------------------------------------------------

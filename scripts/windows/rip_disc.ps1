@@ -7,19 +7,24 @@ Writes the archive set to <Root>\<Category>\:
   <stem>.raw.iso, <stem>.map (ddrescue mapfile), <stem>.ddrescue-pass<N>.log,
   <stem>.dvdcss\<LABEL>-<serial>-0000000000\ (title keys) + original-cache-dir.txt,
   <stem>.rip.json (label, serial, sizes, ddrescue totals, drive, tool versions, timings).
-<stem> is -Name or the volume label, through the dvdup filename whitelist.
+<stem> is -Name or the volume label, through the dvdup filename whitelist. A generic label
+(DVD_VIDEO, DVDVIDEO, DVD, VIDEO_TS, DISC, any case, or one with no usable characters) needs -Name:
+without it the script stops before authenticating (gate 'name').
 
 Steps: read the PVD from the drive; find the drive's Cygwin /dev/srN by matching label and serial;
 refuse a mismatched or completed set (an existing matching .raw.iso + .map is resumed); authenticate
 and cache every title key (dvdcss_keys.py), then immediately ddrescue -b 2048 -n; if anything is
 unrescued, re-authenticate and ddrescue -b 2048 -r3 on the same mapfile; then the gates (zero
-non-rescued bytes in the mapfile, image size = PVD size, last sector non-zero); then archive the key
-cache under its image name (never overwriting a differing file) and write .rip.json.
+non-rescued bytes in the mapfile; image size >= PVD size, with every sector past the PVD volume all
+zero, as drive-capacity padding; last PVD sector non-zero; .rip.json gates records
+trailing_zero_sectors); then archive the key cache under its image name (never overwriting a
+differing file) and write .rip.json.
 Exit 1 names the failed gate. The disc must stay in the drive, and the drive connected, from
 authentication to the end of imaging. Nothing in a completed set is deleted or overwritten.
 
 .EXAMPLE
 .\rip_disc.ps1 -Drive F: -Root D:\ISOs -Category Movies
+.\rip_disc.ps1 -Drive F: -Root D:\ISOs -Category Movies -Name FILM_B   # label is DVD_VIDEO
 #>
 [CmdletBinding()]
 param(
@@ -122,6 +127,9 @@ $drivePvdFile = Join-Path $tmp 'drive-pvd.bin'
 [IO.File]::WriteAllBytes($drivePvdFile, $sector)
 $pvd = Get-PvdFromFile -Path $drivePvdFile -NameOverride $Name
 if (-not $pvd) { Stop-Rip 'drive' "sector 16 of ${letter}: is not an ISO 9660 primary volume descriptor" }
+if (-not $Name -and $pvd.generic_label) {
+    Stop-Rip 'name' "the volume label '$($pvd.label)' does not name the disc; rerun with -Name <stem> (e.g. -Name THE_TITLE)"
+}
 $stem = $pvd.stem
 $dir = Join-Path $Root $Category
 New-Item -ItemType Directory -Force -Path $dir | Out-Null

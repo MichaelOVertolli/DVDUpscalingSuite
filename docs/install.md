@@ -64,15 +64,19 @@ between the key step and the imaging, the scrambled sectors stop reading.
 What the script does:
 
 1. It reads the volume label and the creation-date serial from the disc. The file stem is `-Name`,
-   or else the volume label; either way it is cleaned to safe filename characters.
+   or else the volume label; either way it is cleaned to safe filename characters. Many discs carry
+   a generic label (`DVD_VIDEO`, `DVDVIDEO`, `DVD`, `VIDEO_TS`, `DISC`). For those, the script stops
+   before authenticating and asks for `-Name`, so two discs never share a stem.
 2. It finds which Cygwin device (`/dev/sr0` to `/dev/sr3`) is this drive, by matching the label and
    the serial.
 3. It authenticates the drive with libdvdcss and caches the title key of every VOB.
 4. It then images the disc straight away with `ddrescue -b 2048 -n`. If anything was left unread, it
    authenticates again and runs `ddrescue -b 2048 -r3` on the same mapfile.
 5. It checks the result. The mapfile must show zero bytes not tried, not trimmed, not scraped or bad.
-   The image size must equal the size recorded in the disc's volume descriptor. The last sector must
-   not be all zero.
+   The image must be at least the size recorded in the disc's volume descriptor. Anything past that
+   must be all zero: some drives report a few sectors more than the volume and return zeros there.
+   The count goes in `.rip.json` as `trailing_zero_sectors`. The volume's last sector must not be
+   all zero.
 6. It copies the key cache into the archive set under the name libdvdcss uses for an image file, and
    writes `<stem>.rip.json`.
 
