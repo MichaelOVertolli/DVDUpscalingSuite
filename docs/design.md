@@ -1,5 +1,19 @@
 # DVD → 1080p Restoration Pipeline — Project Plan
 
+> **About this file.** This is the original design sketch (2026-11-02), kept as the provenance
+> of the project and annotated with what was measured later. The original wording is struck
+> through (~~like this~~) or quoted where it was found wrong, and each correction is a short
+> **M0 2026-11-04** note with the measured fact. M0 was the hand run of the chain on eight clips
+> from five discs; its numbers are in `research/results/m0-findings.md`. Claims that M0 checked and
+> found right are marked **verified**.
+>
+> For what `dvdup` actually does, read the other documents ([usage.md](usage.md),
+> [cadence.md](cadence.md), [recipe.md](recipe.md)); where this sketch and they disagree, they win.
+> Three differences to know up front: the command is `dvdup` (the sketch says `pipeline`); in this
+> version every `mixed` title stops for a human (the sketch's automatic `hybrid` and 120 fps
+> variable-frame-rate options are not built); and the sketch's "Claude Code" working rules (§7)
+> moved to [development.md](development.md#working-rules).
+
 A non-AI, cadence-aware, batch DVD restoration pipeline. Disc in, correctly
 deinterlaced or inverse-telecined 1080p MKV out, with chapters, all audio tracks,
 and subtitles intact.
@@ -9,9 +23,14 @@ document — the happy path here is easy and the failure modes are silent.
 
 ## How much to trust this document
 
-Nothing here has been run against a real DVD. Claims come from three sources
+~~Nothing here has been run against a real DVD.~~ Claims come from three sources
 with very different reliability, and they are *not* marked individually, so
 calibrate by category:
+
+> **M0 2026-11-04:** the chain from demux to mux has now been run on real discs (eight clips, five
+> discs), which settled the claims marked below. The classifier's thresholds are still unverified on
+> a wider corpus: see [cadence.md](cadence.md#thresholds-and-their-validation-status).
+
 
 - **Verified directly** (2026-11-02, ffmpeg 6.1.1): that `idet` and
   `fieldmatch` run as described and what their output looks like, including
@@ -175,6 +194,12 @@ output next month.
   permissions error because it misdetects the Python install prefix — copy
   `builddir/vivtc.so` into the venv's `vapoursynth/plugins/` directory
   instead. Bake this into the Dockerfile so nobody rediscovers it.
+
+> **Superseded (2026-11-02, Unit 0):** the whole VapourSynth stack, `vivtc` included, installs from
+> pip wheels pinned by version and hash (`requirements/vapoursynth.txt`), so there is no source
+> build and no `vivtc.so` copying. `d2vsource`, `d2vwitch` and the source-build notes are not
+> needed: BestSource direct passed (see stage 3).
+
 - VapourSynth plugins: `d2vsource`, `vivtc`, `znedi3`, `mvtools`, `zsmooth`,
   `bestsource`, `fmtconv`, `resize2`
 - FFmpeg 7.x built with `--enable-gpl --enable-libdvdnav --enable-libdvdread`
@@ -274,6 +299,11 @@ Rules:
 - The recipe is the only input to script generation. If a setting matters, it
   belongs here, not hardcoded in the .vpy template.
 
+> **M0 2026-11-04:** the sample above is the sketch's. The default preset is now `medium`, not
+> `"slow"` (`slow` measured 2.04 fps at 1080p on the M0 machine, about 27 hours for a feature). The
+> real schema, generated from the code, is in [recipe.md](recipe.md).
+
+
 ---
 
 ## 5. Stage detail and gotchas
@@ -360,9 +390,16 @@ itself, and not the ISO — stage 0 has already decrypted to `VIDEO_TS/`, so no
 CSS handling is needed at this point.
 
 This one command replaces DVD Decrypter + DVDVob2Mpg + the MKVToolNix chapter
-hack from the tutorial. It's a full-service demuxer: chapters, subtitles with
+hack from the tutorial. ~~It's a full-service demuxer~~ It's a nearly full-service demuxer: chapters, subtitles with
 their palettes, and language metadata, using libdvdread for structure and
 libdvdnav for playback, accepting block devices, ISOs or directory structures.
+
+> **M0 2026-11-04 (correction 3):** the command **fails on LPCM audio.** `pcm_dvd` has no
+> Matroska mapping in ffmpeg 8.0.1 (`No wav codec tag found for codec pcm_dvd`, then `Could not
+> write header`). Palettes, chapters and languages did come through. `dvdup` repacks a `pcm_dvd`
+> track losslessly into `pcm_s16le` or `pcm_s24le` and proves it with a decoded-audio md5 (see
+> [troubleshooting.md](troubleshooting.md#demux-lpcm-audio)).
+
 
 - **Gotcha: no decryption in FFmpeg itself.** The demuxer ships no decryption
   code of any kind. This is *why* stage 0 decrypts with `dvdbackup -M` first
@@ -373,14 +410,30 @@ libdvdnav for playback, accepting block devices, ISOs or directory structures.
   start. Usually right — those cells are player-buffering junk — but it can clip
   real content on oddly authored discs. If output duration disagrees with
   `lsdvd`, retry with `-trim 0`.
+
+> **M0 2026-11-04 (correction 4):** on NTSC, `lsdvd` and the demuxed stream *always* disagree by
+> 0.1%, because `lsdvd` counts time at 30 frames per second rather than 30000/1001: 8.1 s on a
+> 136-minute title (8173.3 s against 8181.39 s). `dvdup` multiplies `lsdvd`'s NTSC lengths by
+> 1001/1000 before comparing, and only then retries with `-trim 0`; against the raw figure, every
+> NTSC title over about 8 minutes 20 seconds would fail a 0.5-s tolerance.
+
 - **Gotcha: `preindex`.** Enables a 2-pass read for accurate chapter marks.
   Slower, and it is in the command above deliberately — you're going to spend
   hours encoding anyway.
-- **Gotcha: stream copy only.** Never transcode at this stage. `source.mkv` is a
+- **Gotcha: stream copy only.** ~~Never transcode at this stage.~~ `source.mkv` is a
   lossless container swap and should be treated as the working master.
+
+> **M0 2026-11-04 (correction 3):** the rule is "audio samples are never altered", not "stream copy
+> only": the lossless LPCM repack above is the one exception, and it is checked. No lossy or
+> compressing audio codec is used anywhere.
+
 - **Gotcha: VobSub palettes** live in the DVD's IFO, not the subtitle stream. If
   subs come out as neon garbage, the palette didn't survive. Verify visually on
   the first disc.
+
+> **M0 2026-11-04, verified:** the palette survives demux and mux byte for byte, and the colours
+> render correctly. (The subtitle *size* does not survive: see stage 7.)
+
 
 ### Stage 3 — index
 
@@ -395,6 +448,13 @@ libdvdnav for playback, accepting block devices, ISOs or directory structures.
 > If you do use a generic source filter: **`ffms2` mis-detects the frame rate
 > on DVD-sourced MKVs** — reports an average like 24.88fps instead of the
 > correct 30000/1001 CFR, while giving the same frame count. Use BestSource.
+
+> **M0 2026-11-04, verified:** BestSource direct passes, and there is no index stage. On a
+> 136-minute soft-telecined title, `rff=False` returns exactly the coded frames (196,158, equal to
+> ffprobe's count) with timestamps equal to ffprobe's to 0.0 ms, and the coded frames stay on the
+> 23.976 grid with no drift. One surprise: BestSource reports 30000/1001 for `rff=False` too, so the
+> output rate comes from the recipe.
+
 
 `d2vwitch --output source.d2v` over the demuxed MPEG-2 elementary stream.
 `d2vsource` gives frame-accurate access that generic source filters don't.
@@ -426,10 +486,16 @@ decision.
 | High RFF, progressive frames | `soft_telecine` | `ignore_rff` | 23.976 |
 | Interlaced flags, 3:2 field pattern | `hard_telecine` | `ivtc` | 23.976 |
 | Interlaced flags, no repeating pattern | `interlaced` | `bob` | 59.94 |
-| **No interlacing, but 2 duplicate frames in every 5** | **`deinterlaced_telecine`** | **`decimate`** | **23.976** |
+| ~~**No interlacing, but 2 duplicate frames in every 5**~~ **No interlacing, but 1 duplicate frame in every 5** | **`deinterlaced_telecine`** | **`decimate`** | **23.976** |
 | Sections disagree, video-sourced share small | `mixed` | `segmented` | 23.976 |
 | Sections disagree, video-sourced share significant | `mixed` | `segmented` | 120000/1001 VFR |
 | Measurements contradict each other | `ambiguous` | stop and ask | — |
+
+> **2026-11-06 (decision D19):** neither `mixed` row is automatic in this version. Every `mixed`
+> title gets `plan.action: manual` and exit 2; `segmented` and the 120 fps variable-frame-rate
+> output are not built (the recipe rejects `segmented`, naming v2). A person may set `hybrid` or
+> `bob` by hand with `cadence.override: true`. See [cadence.md](cadence.md#mixed-titles).
+
 
 That fifth row is **improperly deinterlaced hard telecine**: someone deinterlaced
 a telecined master at authoring time, leaving progressive 30fps with a baked-in
@@ -439,6 +505,17 @@ test for duplicate-frame periodicity separately (`mpdecimate` statistics, or
 frame-difference metrics looking for a 5-frame period). Recovery is decimation
 only; the lost field information is gone for good, so the result is good but
 not as good as IVTC on the original would have been.
+
+> **M0 2026-11-04 (correction 1):** it is **one** duplicate in every five, not two: converting 30 frames
+> per second to 24 removes six a second. On a real title of this kind, `VDecimate` (cycle 5) dropped
+> 1,080 of 5,396 frames, a clear duplicate in 78.6% of cycles, and a follow-up per-frame check of
+> the output found no skipped motion steps. The implemented test counts windows of five frames that
+> hold exactly one near-duplicate; its cut-off is 0.30, not the 0.8 of the sketch's survey, because
+> the real title scores 0.607 under the neighbour-relative near-duplicate rule
+> ([cadence.md](cadence.md#the-duplicate-test)). A second shape of progressive title exists:
+> 14.985 fps content doubled to 29.97 repeats every other frame (about 48.7% of frames on the
+> captured title). It is passed through at 29.97 and is not decimated.
+
 
 **`mixed` is a processing path, not a failure.** It is distinct from
 `ambiguous`: `mixed` means the measurements are *confident and disagree across
@@ -461,6 +538,11 @@ Make the threshold a config value, default it conservatively, and **put the
 chosen rate and the reason in the recipe** so the decision is visible. Flag
 120fps outputs clearly in `output_name` or a tag — they need a 120Hz-capable
 display and are not a safe default for every player.
+
+> **2026-11-06 (decision D19):** the video-sourced-share threshold between `hybrid` and
+> variable frame rate is not implemented. The share is reported as `video_sourced_percent` in the
+> recipe's evidence for the person who decides.
+
 
 **Era prior, useful for triage:** pre-1980s TV is nearly always telecined;
 post-2005 is usually soft telecine; **1980–2005 is the mixed-methods zone**,
@@ -510,6 +592,11 @@ pad each resulting segment by 0.5s on both sides. **One-second bins are fine
 enough to catch short video-sourced inserts without flipping ten seconds of
 clean film to QTGMC.**
 
+> **Implemented differently (decision D4):** pass 2 is run with VapourSynth, not ffmpeg's
+> `fieldmatch`: `vivtc.VFM` then `vivtc.VDecimate` in dry-run mode, with the per-frame results
+> written to a table. The `idet` pass is as described. The same 1-second bucket rules apply.
+
+
 **Classify on the residual:**
 
 | Condition | Verdict | Output |
@@ -553,12 +640,24 @@ the VapourSynth graph. Expect their residual counts to differ by a little;
 validate the thresholds above against `vivtc`'s output during M2 rather than
 assuming they transfer exactly.
 
+> **M0 2026-11-04 (correction 6):** they differ by a lot, not "a little". On a 60i credit crawl,
+> VFM found 0 combed frames in 6,295 where ffmpeg's `fieldmatch,decimate,idet` measured 37 to 45% in
+> the same windows; on a broken-cadence film body, VFM found 0 to 0.8% per 20-second window
+> and ffmpeg about 1 to 9%. They agree only on pure 60i. So no threshold from the ffmpeg survey
+> transfers: every threshold in `dvdup` is set against VFM's numbers.
+
+
 ### Validation status — read before implementing
 
 Smoke-tested 2026-11-02 against ffmpeg 6.1.1 using synthetic clips. Both
 commands run and emit the documented output, **but no threshold validated**.
 Treat every number in this section as unverified until M2 checks it against
 real discs.
+
+> **Status, 2026-11-06:** the numbers have since been fitted to seven captured, hand-labelled
+> titles from five discs, with two allowances added during implementation. They remain unverified
+> on a wider corpus: see [cadence.md](cadence.md#thresholds-and-their-validation-status).
+
 
 **Parsing gotcha, confirmed, and it is a trap.** `idet` emits its summary
 block **twice**: once with all counters at zero, then once with real values.
@@ -613,7 +712,7 @@ Three consequences:
   field-matching failures leave isolated single combed frames; genuine
   video-originated segments mixed into film material leave **clustered runs of
   several consecutive combed frames**. Measure run-length, not just the
-  percentage. (Observed on a TV series, where live action is film but
+  percentage. (Observed by the survey's source project on a 1990s US TV series, where live action is film but
   opticals/VFX shots are video-originated throughout — ~10% residual in
   clustered runs. This is the common case for 80s/90s US TV with effects.)
   Put both `combed_frame_ratio` and `combed_run_length_histogram` in
@@ -639,6 +738,12 @@ Three consequences:
   Costs a 120Hz-capable display. Worth offering as a recipe option
   (`plan.output_fps: "120000/1001"`) for titles where the video-sourced
   sections are effects shots you can't afford to decimate.
+
+> **2026-11-06 (decision D19):** the 120 fps variable-frame-rate output is not in this version; see
+> the note at the taxonomy table. **M0 2026-11-04** also found a related limit that this section
+> does not mention: 60i content inside a title that is output at 23.976 judders (credit crawls, title
+> cards, video inserts); see [cadence.md](cadence.md#60i-inside-film-titles).
+
 - **Gotcha: field order can flip mid-title** on badly authored discs. Detect
   and flag; don't average it away.
 - **Gotcha: this is where a wrong answer is silent.** A hard-telecined film run
@@ -688,10 +793,21 @@ Order of operations, and it matters:
   deinterlacing must be told the clip is interlaced (`interlaced=True`,
   `chromaloc_in_s="left"`), or you'll get chroma that bleeds across fields. The
   simplest safe rule: don't touch chroma until after step 2.
+
+> **M0 2026-11-04, verified, with one rule added:** don't touch chroma before the cadence step: followed,
+> and the shapes look right. The new rule is that `std.SetFieldBased(clip, 0)` must come after the
+> cadence step and before any resize. A progressive-content clip that was coded as interlaced
+> MPEG-2 carries `_FieldBased = 2`, and the resizer would then scale it field by field.
+
 - **Gotcha: anamorphic.** 720×480 is not 4:3. NTSC PAR is 8:9 (4:3) or 32:27
   (16:9). Target 1440×1080 for 4:3 and 1920×1080 for 16:9 — both are square-pixel
   1080-line frames. Don't emit 1920×1080 for a 4:3 source with black bars baked
   in; let the container's display aspect do the work.
+
+> **M0 2026-11-04, verified:** done this way from the stream's pixel aspect ratio (8:9 gives
+> 1440×1080, 32:27 gives 1920×1080), and the shapes were correct on screen. The crop-after-deinterlace
+> order was followed too.
+
 - **Gotcha: crop must be even** on all sides for 4:2:0, and cropping changes the
   aspect. Recompute target dimensions after cropping, don't hardcode.
 - **Gotcha: letterboxing.** Many 4:3 discs contain letterboxed widescreen content.
@@ -718,6 +834,13 @@ Order of operations, and it matters:
 - **Gotcha: threading.** VapourSynth's thread pool and x265's threads compete.
   `core.num_threads` plus x265 `--pools` needs tuning per machine. Expose both;
   don't hardcode 14 like the tutorial does.
+
+> **M0 2026-11-04 (correction 7):** true, but understated. In a container, with no `--pools`, x265
+> allocates no thread pool at all (`No thread pool allocated, --wpp disabled`): 1.12 fps at
+> preset slow, against 2.04 fps with `--pools 7`. So `pools` cannot default to unset. `dvdup`
+> always passes `--pools`, from the recipe or the number of CPUs the container can use
+> ([usage.md](usage.md#encode)).
+
 - **Gotcha: memory.** `QTempGaussMC` at high presets with a big frame cache will
   happily consume tens of GB. Set `core.max_cache_size` explicitly.
 - **Gotcha: preset economics.** The tutorial's highest-quality QTGMC settings
@@ -729,6 +852,10 @@ Order of operations, and it matters:
   **Sample the bench segment from a random offset**, not a fixed one — a fixed
   offset lands on credits, which are atypical content and often a different
   cadence. Choose from data.
+
+> **2026-11-05 (decision D17):** the default preset is `medium`; `--preset` overrides it for one run.
+> Measured speeds are in [usage.md](usage.md#encode).
+
 - **Gotcha: audio is not encoded here.** Video only. AC3 is copied through at
   mux time, untouched, forever.
 
@@ -738,17 +865,35 @@ Order of operations, and it matters:
 `source.mkv`.
 
 - **Gotcha: audio sync.** The tutorial author reports unexplained slight sync
-  drift. The likely cause is soft-telecine/VFR titles where the video's frame
-  count changes relative to the audio. Guard against it: assert that
+  drift. ~~The likely cause is soft-telecine/VFR titles where the video's frame
+  count changes relative to the audio.~~ Guard against it: assert that
   `output_duration` and `source.duration_s` agree within 100ms, and fail the
   build if not.
+
+> **M0 2026-11-04 (correction 5):** that hypothesis did not hold. With `rff=False` and a constant
+> 24000/1001 rate, a 136-minute title stays on the frame grid to within 0.4 ms at every 10-minute
+> mark, so there is no drift. The error M0 did measure was a **constant start offset**: the
+> encoded video starts at time 0, while the source's first frame often does not (106 ms and
+> 67 ms were seen), so a plain mux puts the video that much early or late. `dvdup` passes
+> `--sync` with the time of the source's first *decoded* frame (never ffprobe's `start_time`, which
+> was 67 ms wrong on an open-GOP title), and checks the result to 1 ms. The 100-ms guard above
+> stays, but it does not catch this fault: it passes a 67-ms offset outright, and QC's audio
+> comparison cannot see it either, because the audio is copied.
+
 - **Gotcha: track flags.** Exactly one default audio track, everything else
   `--default-track-flag 0`. Set `--language`, `--track-name`, and the forced flag
   on forced-subtitle tracks. All recipe-driven.
-- **Gotcha: subtitle resolution.** VobSub bitmaps are authored for 720×480 and
+- **Gotcha: subtitle resolution.** ~~VobSub bitmaps are authored for 720×480 and
   carry their own display size. They scale fine at playback; you generally don't
-  need to re-render them. Only OCR to SRT if the recipe asks for it, and treat OCR
+  need to re-render them.~~ Only OCR to SRT if the recipe asks for it, and treat OCR
   output as needing human proofing — never ship unreviewed OCR.
+
+> **M0 2026-11-04 (correction 2):** after `ffmpeg -f dvdvideo … -c copy` to Matroska, the VobSub
+> track carries **no** display size: the codec-private data has a `palette:` line and no `size:`
+> line. On a 1080p video a player with no 720×480 canvas draws the bitmap unscaled, small and in
+> the upper left (seen). `dvdup` extracts each track, adds `size: 720x480` after the header line, and
+> muxes it back. Re-rendering is still not needed. (Palettes and event timing are unchanged.)
+
 - **Gotcha: don't let mkvmerge generate chapters.** They already exist.
 - **Gotcha: VFR and chapters.** For `segmented` 120fps outputs, chapter marks
   and subtitle timings are in wall-clock time and must stay there — they are
@@ -762,6 +907,11 @@ Automated pipelines fail silently. This stage is what makes the project
 trustworthy.
 
 - Duration delta source vs output (hard fail >100ms).
+
+> **M0 2026-11-04:** the frame count comes from counted packets, not `nb_frames` or
+> `r_frame_rate` (ffprobe guessed 19001/317 for a 59.94 output). `dvdup` also adds a
+> `video_start_offset` check and a `sixty_i_decimated` warning; see [qc.md](qc.md).
+
 - Expected frame count from cadence math vs actual (hard fail on mismatch).
   **For `segmented` VFR outputs, count distinct frames, not presentation
   timestamps** — a 120fps VFR title has ~4–5× more timestamps than frames, and
@@ -904,33 +1054,11 @@ fixtures.
 
 ## 7. Working rules for Claude Code
 
-- **No upstream source in context while writing code.** See §6a. If a
-  reference repo needs consulting, that is a phase-1 task in a separate
-  session whose output is prose, not code.
-- **Never `shell=True`; never interpolate disc-derived strings into a
-  command.** See §6a.
-- **Verify filter APIs before using them.** vs-jetpack's API differs from every
-  tutorial. Check the installed package's actual signatures (`help()`, the docs
-  site) rather than reproducing AviSynth-era parameter names from memory.
-- **Never re-encode audio.** Anywhere. If you find yourself writing `-c:a`
-  anything other than `copy`, stop.
-- **Never write a setting into the .vpy template that isn't in the recipe.**
-  Templates take parameters; they don't make decisions.
-- **Prefer failing loudly to guessing.** Low classifier confidence → exit
-  non-zero and ask for a human. A wrong recipe wastes two hours of CPU and may
-  not be noticed for months.
-- **Every stage is idempotent** and skips work if its output exists and its
-  inputs are unchanged (hash the inputs).
-- **Log the full command line and tool versions** for every external process
-  invocation into a per-title log.
-- **Tests:** unit-test the classifier against checked-in **captured `idet` and
-  `fieldmatch` output from real, hand-labelled discs** — text fixtures, small
-  and redistributable, no video needed. **Do not generate synthetic clips for
-  stage 4**; §5's "Validation status" shows measured evidence that they produce
-  either false combing or no signal at all, and a classifier tuned against them
-  will be tuned against nothing. Synthetic clips remain fine for integration-
-  testing stages 5–7 plumbing, where only frame counts and muxing matter.
-- Small commits, one stage at a time, working end-to-end before adding breadth.
+**Moved (P5, 2026-11-06).** These rules, lightly updated, now live in
+[development.md](development.md#working-rules): no upstream source in context, never `shell=True`,
+verify filter APIs, audio samples never altered (the sketch said "never re-encode audio"; see the
+stage 2 notes above), no setting in the template that is not in the recipe, fail loudly, idempotent
+stages, log every command, real titles for classifier tests, small commits.
 
 ---
 
@@ -1012,7 +1140,7 @@ against the several weeks M2 would have cost from a blank page.
   offset between 500–3000s — adopt that for the bench/QC stage, since a fixed
   offset tends to land on credits.
 - **`ryantate314/dvd-upscaling`** — **reviewed 2026-11-02; fully extracted.**
-  a TV series archive on headless Debian. Only 63 lines of
+  A TV-series archive on headless Debian. Only 63 lines of
   code (a 19-line `extract_title.sh`, a 44-line `.vpy`), single commit, and
   **no LICENSE file** — absent a license it is all-rights-reserved and legally
   unusable as a base regardless of merit. Its upscaling stage is declared "not
