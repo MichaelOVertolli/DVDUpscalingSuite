@@ -1,7 +1,30 @@
 # The recipe file
 
-`titles/<n>/recipe.json` is the per-title decision record. The table below is generated from the
-schema (`docs/recipe.schema.json`).
+`titles/<n>/recipe.json` is the decision record for one title. `classify` writes it, and it is the
+**only** input to `filter`: the generated VapourSynth script carries no setting that is not in the
+recipe. It is plain JSON, written to be read and edited by a person. Reading it first is the best
+way to see what `dvdup` is about to do, and why.
+
+A recipe holds:
+
+| Section | What it holds |
+|---|---|
+| `source` | Facts about `source.mkv`: size, pixel aspect ratio, frame rate, frame counts, the time of the first frame. |
+| `cadence` | What the title is (`kind`), the evidence, `confidence` and `reason`, and the `override` switch. [cadence.md](cadence.md) explains them. |
+| `plan` | What will be done: the action, the output frame rate, whether to apply the repeat-field flags, crop, resize and the QTempGaussMC settings. |
+| `encode` | x265 settings: CRF, preset, bit depth, threads. |
+| `tracks` | Which audio and subtitle tracks to carry, their names, languages and flags. |
+| `output_name` | The output file's name (from `label`). |
+
+The JSON schema is in [`docs/recipe.schema.json`](recipe.schema.json). A recipe is checked against
+it every time it is read, and a bad one is refused with a message naming the field. Unknown fields
+are errors too, so a misspelt key does not silently do nothing.
+
+## Fields
+
+The table below is generated from the schema by `scripts/gen_recipe_docs.py`. Do not edit it by
+hand: change the model's descriptions and run the script again. Fields written in the form
+`list of X` are lists, and `[]` in a name stands for one item of the list.
 
 <!-- BEGIN GENERATED FIELD TABLE (scripts/gen_recipe_docs.py) -->
 | field | type | default | description |
@@ -93,3 +116,144 @@ schema (`docs/recipe.schema.json`).
 | `tracks.subtitles[].name` | string | "" |  |
 | `tracks.subtitles[].ocr` | boolean | false |  |
 <!-- END GENERATED FIELD TABLE -->
+
+## Rules the recipe must follow
+
+The checks run when the recipe is read, so a mistake fails early:
+
+- `plan.crop` is four numbers (left, right, top, bottom), all even.
+- `plan.target` is worked out from the source size, the crop and the pixel aspect ratio (4:3 gives
+  1440×1080, 16:9 gives 1920×1080). Leave it out, or make it match.
+- `plan.cleanup` must be empty. The cleanup filters belong to a later version.
+- `plan.action` of `segmented` is rejected for the same reason.
+- An action that runs QTempGaussMC (`ivtc`, `bob` or `hybrid`) needs `cadence.field_order` to be
+  `tff` or `bff`. `progressive` is refused: QTempGaussMC cannot work on a clip tagged progressive.
+- `plan.deinterlace` takes only the known QTempGaussMC stages and settings; the output rate is not
+  among them. It comes from `plan.action`, so `motion_blur.fps_divisor` is refused.
+- `tracks.audio` needs exactly one default track among the copied ones. `ocr` on a subtitle
+  track must be `false`.
+- `encode.color` is `keep_601`. `convert_709` is in the schema but `encode` refuses it in this
+  version.
+
+## Overriding the classifier
+
+The classifier is only a proposal. Edit the recipe whenever you know better, with three knobs.
+
+### `cadence.override`
+
+Set it to `true` when you have edited the recipe and want it kept. A recipe with
+`cadence.override: true` is **never** touched by `classify`: it prints that it is leaving it alone
+and returns the recipe as it is, even with `--force`. Without the flag, a re-run of `classify` can
+write a different recipe over yours. It first saves the old one as `recipe.json.bak-<timestamp>`,
+so nothing is lost, but your edit is no longer the current recipe.
+
+### `plan.action`
+
+This is the decision itself. The values you can set by hand are `none`, `ignore_rff`, `ivtc`,
+`decimate`, `bob`, `hybrid` and `manual` (which makes `filter` and `encode` stop with exit 2). When
+you change the action, also check the fields that go with it:
+
+| `plan.action` | `plan.output_fps` | `plan.rff` | `cadence.field_order` |
+|---|---|---|---|
+| `none` | the stream rate (`30000/1001`) | `true` | any |
+| `ignore_rff` | `24000/1001` | `false` | any |
+| `ivtc` | `24000/1001` | `true` | `tff` or `bff` (the title's real field order) |
+| `decimate` | `24000/1001` | `true` | any |
+| `bob` | `60000/1001` | `true` | `tff` or `bff` |
+| `hybrid` | `24000/1001` | `true` | `tff` or `bff` |
+
+`plan.output_fps` is what the encoder and the file's frame durations use, and it decides whether
+the 1-in-5 decimation step runs, so it must agree with the action. `plan.rff` says whether the
+source's repeat-field flags are applied when the video is opened: `false` for a soft-telecined
+title (they are ignored, which gives the clean film frames), `true` for the rest.
+
+### `encode.preset`
+
+The x265 preset for this title. The default is `medium`. A slower preset gives a smaller file and
+takes longer; `dvdup encode --preset NAME` overrides it for a single run without editing the
+recipe ([usage.md](usage.md#encode)). Other `encode` fields work the same way: `crf`,
+`depth`, `threads`, `pools`, `frame_threads`, `max_cache_mb` and `extra_args`, which is appended
+last to the x265 command. The thread fields are per machine, and do not change the filtered video.
+
+### After you edit
+
+Run the stages that follow, in order: `filter`, `encode`, `mux`, `qc`. Each notices that the recipe
+changed and redoes its work. `classify` does not, because it is stamped on the source rather than
+the recipe, and with `override: true` it would not touch the recipe anyway.
+
+If you only change a title's name, use `dvdup label` instead. It updates both `titles.json` and
+the recipe.
+
+## Worked example: a mixed title
+
+Suppose `classify` stops on a TV episode. Its recipe looks like this (shortened, and the numbers
+are illustrative):
+
+```jsonc
+{
+  "schema": 1,
+  "title": 2,
+  "source": { "stream_fps": "30000/1001", "duration_s": 1320.0, "par": "8:9", "dar": "4:3", ... },
+  "cadence": {
+    "kind": "mixed",
+    "field_order": "tff",
+    "confidence": 0.0,
+    "reason": "Mixed: film with 2 video-sourced segments (11 s, 0.8% of frames, 0.84% residual combing); v1 stops here: v2's per-range VFR is the intended route, or a human may set plan.action hybrid or bob with cadence.override true.",
+    "evidence": {
+      "residual_percent": 0.84,
+      "residual_segments": [
+        { "start_s": 41.5,  "end_s": 47.0,  "start_frame": 1244,  "end_frame": 1409 },
+        { "start_s": 612.5, "end_s": 618.0, "start_frame": 18357, "end_frame": 18522 }
+      ],
+      "video_sourced_percent": 0.8,
+      "combed_run_length_histogram": { "1": 12, "3": 40, "6": 33 },
+      ...
+    },
+    "override": false
+  },
+  "plan": { "action": "manual", "output_fps": "30000/1001", "rff": true, ... }
+}
+```
+
+It was classified `mixed`, not `ambiguous`: the residual is under 1%, but it adds up to more than
+10 seconds of segments and the combed frames come in runs (3 and 6 frames long), which means
+video-made content rather than field-matching misses. The two segments are where the video is, in seconds from the start. You watch those
+stretches in `titles/<n>/source.mkv` and choose.
+
+**If the video is a short insert** (a title card, an effects shot), choose `hybrid`. The film is
+IVTC'd to 23.976 and the segments are deinterlaced instead, at the same rate. Edit three fields:
+
+```jsonc
+"cadence": { ..., "override": true },
+"plan": { "action": "hybrid", "output_fps": "24000/1001", "rff": true, ... }
+```
+
+Leave `field_order` (`tff` here) alone. The segments are read from `cadence.evidence`, so keep
+`residual_segments`, and edit it if you want the deinterlaced stretches to be longer or shorter: a
+segment is the range `[start_s, end_s)` in seconds (only those two numbers are used) on the 29.97
+frame grid of the repeat-flag-applied clip. In the
+result, those stretches lose one frame in five, and any 60i motion inside them judders. `qc` will
+warn about it (`sixty_i_decimated`, [qc.md](qc.md#sixty_i_decimated)) and say how many seconds are
+affected.
+
+**If most of the title is video**, choose `bob` instead:
+
+```jsonc
+"cadence": { ..., "override": true },
+"plan": { "action": "bob", "output_fps": "60000/1001", "rff": true, ... }
+```
+
+The whole title is deinterlaced to 59.94 frames per second, which is the video's true rate. The film
+parts then show each film frame repeated in the 3:2 pattern, as they would on a television.
+
+Then continue:
+
+```sh
+scripts/dvdup.sh filter <disc-id> --title 2
+scripts/dvdup.sh encode <disc-id> --title 2
+scripts/dvdup.sh mux <disc-id> --title 2
+scripts/dvdup.sh qc <disc-id> --title 2
+```
+
+(or `scripts/dvdup.sh run <disc-id>`, which does these for every title and skips the ones that are
+already done). The header of `script.vpy` shows which recipe it came from, by hash.

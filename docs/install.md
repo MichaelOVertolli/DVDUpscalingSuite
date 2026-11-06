@@ -1,7 +1,108 @@
 # Installing dvdup
 
-> Draft. Only the Windows section is written so far; building the image, device access on Linux
-> and the `import` route follow with the rest of the documentation.
+`dvdup` runs inside a Docker image. The image holds every tool it needs (ffmpeg, x265, mkvtoolnix,
+the disc tools and a pinned VapourSynth stack), so nothing but Docker is installed on your machine.
+This page covers building the image, running it, reading a disc drive on Linux, and the Windows
+route, where you make an ISO first.
+
+## What you need
+
+- Docker (Docker Engine on Linux, or Docker Desktop).
+- Network access **once**, to build the image. Running `dvdup` needs none, and the wrapper script
+  turns the container's network off.
+- Disk space. A dual-layer DVD image is about 8.5 GB, and each title adds its own intermediate
+  files (`source.mkv`, the encoded video) on top of that. `dvdup prune` removes the large files
+  when you are done ([usage.md](usage.md#prune)).
+- A lot of CPU time. Encoding to 1080p takes hours per title; [usage.md](usage.md#encode) has the
+  measured speeds.
+
+## Build the image
+
+From the repository root:
+
+```sh
+docker build -t dvdup:dev .
+```
+
+The `Dockerfile` starts from Ubuntu 26.04 (pinned by digest), installs ffmpeg, x265, mkvtoolnix,
+mediainfo, lsdvd, dvdbackup, ddrescue and the DVD libraries from apt, builds libdvdcss from the
+VideoLAN source package (checked against its published hash), and installs `dvdup` with the
+VapourSynth plugins pinned by version and hash in `requirements/vapoursynth.txt`. The image is
+rebuilt when you decide to, never automatically: a reproducible old version is better than an
+unreviewed new one.
+
+Check it:
+
+```sh
+scripts/dvdup.sh versions
+```
+
+This prints every tool's version and path, and exits 1 if a required one is missing.
+
+## Run it
+
+`scripts/dvdup.sh` is a wrapper around `docker run`:
+
+```sh
+scripts/dvdup.sh <command> [args...]
+```
+
+It runs the image `dvdup:dev` with `--network none`, mounts a work directory at `/work` and an
+output directory at `/out`, and passes everything after the script name to `dvdup`. It adds `-it`
+only when it is attached to a terminal, so `label`'s prompts work interactively and pipes still
+work.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `DVDUP_WORK` | host directory mounted at `/work` | `./work` |
+| `DVDUP_OUT` | host directory mounted at `/out` | `./out` |
+| `DVDUP_DEVICE` | optical drive to pass through, such as `/dev/sr0` (Linux only) | none |
+| `DVDUP_IMAGE` | image to run | `dvdup:dev` |
+
+The container sees only those two directories. **A file you want `dvdup` to read (an ISO, a key
+cache, an MKV to import) must be inside the work directory**, and you name it by its path in the
+container: `./work/isos/disc.iso` on the host is `/work/isos/disc.iso` for `dvdup`.
+
+## Linux: reading a disc drive
+
+On Linux you can rip straight from a drive:
+
+```sh
+DVDUP_DEVICE=/dev/sr0 scripts/dvdup.sh ingest /dev/sr0
+```
+
+`ingest` runs `ddrescue` on the device in two passes (a fast pass, then three retries of the bad
+areas), writes the image and its mapfile into the work directory, records the number of unrecovered
+bytes in `disc.json`, and then decrypts the image the same way it does for an ISO. Close any
+program that has the disc open (a desktop auto-mounter, a media player) first.
+
+Two cautions. The drive path has been exercised only through its checks, not on real hardware by
+this project's author, so treat it as the least-tested part of stage 0. And if you would rather not
+depend on it, make the ISO yourself with `ddrescue -b 2048 /dev/sr0 disc.iso disc.map`, put the
+file under `./work`, and ingest that. Decrypting an image needs no device access.
+
+### Docker Desktop and optical drives
+
+On Windows, `--device` does not help. Docker Desktop runs containers in a Linux virtual machine, and its Linux kernel has no driver for
+optical drives (`CONFIG_BLK_DEV_SR` is not set in the stock WSL2 kernel). The drive never shows up
+as `/dev/sr0` inside the container, whatever you pass. There are two ways in:
+
+1. **Make an ISO on the host** and ingest that. On Windows, the scripts in `scripts/windows/` do
+   this, including the disc's title keys: [Windows: making an ISO](#windows-making-an-iso) below.
+2. **`dvdup import`** an MKV, VOB or MPG that another tool made. `import` copies the file into a
+   title directory (the audio and video are not re-encoded) and you carry on from `classify`. It
+   skips the ingest and probe stages, so `dvdup run` does not apply to an imported disc: run
+   `classify`, `filter`, `encode`, `mux` and `qc` yourself ([usage.md](usage.md#import)).
+
+## The network is off by design
+
+The wrapper passes `--network none`. `dvdup` processes local files and has no reason to connect
+anywhere; with the network off, a tool that tried would fail where you can see it. Everything that
+needs the network (apt, the Python wheels, the libdvdcss source) happens at build time. If you run
+the image yourself, keep the flag: `docker run --rm --network none -v "$PWD/work:/work" -v
+"$PWD/out:/out" dvdup:dev <command>`.
+
+See [security.md](security.md) for the rest of the safety rules.
 
 ## Windows: making an ISO
 
@@ -82,6 +183,12 @@ What the script does:
 
 On failure, it exits 1 and names the gate that failed.
 
+**If key authentication fails on a disc that otherwise looks fine,** look at the disc before
+anything else. A smudge once produced CRC read errors over about 1,000 sectors, and the
+authentication failed with them. Wipe the disc with a soft cloth, from the centre outwards, and
+run the script again; it resumes from the mapfile. (More in
+[troubleshooting.md](troubleshooting.md#ingest-css-authentication-fails-on-a-disc-that-looks-fine).)
+
 Expected time: about 35 minutes for a dual-layer disc on a USB drive (about 3.9 MB/s).
 
 #### The archive set
@@ -108,14 +215,25 @@ The key copy never overwrites a file that differs from the one it would write.
 
 ### Ingest the image into the container
 
-The container decrypts the image with the copied keys and checks that no VOB sector is still
-scrambled:
+The container can only see the work directory (`./work` by default, mounted at `/work`), so copy
+the `.raw.iso` and the key-cache folder `<stem>.dvdcss\<LABEL>-<serial>-0000000000` somewhere under
+it, for example `work\isos\`. Then, in a shell that has Bash and Docker (Git Bash, or WSL with
+Docker Desktop's WSL integration):
 
 ```sh
-dvdup ingest /path/to/<stem>.raw.iso --css-keys /path/to/<stem>.dvdcss/<LABEL>-<serial>-0000000000
+export MSYS_NO_PATHCONV=1   # Git Bash only: stops it rewriting /work/... into a Windows path
+scripts/dvdup.sh ingest /work/isos/<stem>.raw.iso \
+    --css-keys /work/isos/<stem>.dvdcss/<LABEL>-<serial>-0000000000
 ```
 
-The full ingest instructions come with the rest of the documentation.
+The container decrypts the image with the copied keys, checks that no VOB sector is still
+scrambled, and prints the disc id. `disc.json` records where the keys came from (`cache`,
+`cracked` or `unscrambled`). Any `Error cracking` line from libdvdcss fails the stage. See
+[usage.md](usage.md#ingest) for what the stage checks.
+
+`--css-keys` is optional. Without it, libdvdcss works out the title keys from the image itself where
+it can. The key cache exists for the discs where that fails: the keys were read from the drive
+while it was authenticated, which is the more reliable source.
 
 ### When this route cannot finish a disc: MakeMKV
 
@@ -127,6 +245,8 @@ use MakeMKV's backup mode. It writes a decrypted `VIDEO_TS` folder:
 & "C:\Program Files (x86)\MakeMKV\makemkvcon64.exe" backup --decrypt --cache=128 --noscan -r --progress=-same disc:0 D:\ISOs\Movies\<stem>.makemkv\
 ```
 
-Then build an ISO from it in the container with `genisoimage -dvd-video`. Treat that ISO as
-*decrypted and IFO-guided, not sector-faithful*. `rip_disc.ps1` prints this command when it fails
+Then build an ISO from that folder with `genisoimage -dvd-video` (not in the runtime image; use
+any machine that has it), or hand the folder straight to `dvdup ingest`, which accepts a
+`VIDEO_TS` parent directory. Treat the result as *decrypted and IFO-guided, not
+sector-faithful*. `rip_disc.ps1` prints this command when it fails
 because unread blocks fall inside VOB files.
