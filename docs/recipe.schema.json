@@ -1,0 +1,830 @@
+{
+  "$defs": {
+    "AudioTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "codec": {
+          "default": "",
+          "title": "Codec",
+          "type": "string"
+        },
+        "copy": {
+          "default": true,
+          "title": "Copy",
+          "type": "boolean"
+        },
+        "default": {
+          "default": false,
+          "title": "Default",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "mkvmerge track id in source.mkv.",
+          "title": "Id",
+          "type": "integer"
+        },
+        "lang": {
+          "default": "und",
+          "title": "Lang",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "AudioTrack",
+      "type": "object"
+    },
+    "Cadence": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "field_order": {
+          "description": "Dominant pass-1 order; `progressive` only for the early-exit classes. std.SetFieldBased comes from here (tff -> 2, bff -> 1).",
+          "enum": [
+            "tff",
+            "bff",
+            "progressive"
+          ],
+          "title": "Field Order",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "progressive",
+            "soft_telecine",
+            "hard_telecine",
+            "interlaced",
+            "deinterlaced_telecine",
+            "mixed",
+            "ambiguous"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "override": {
+          "default": false,
+          "description": "true = a human set this; the classifier never touches it.",
+          "title": "Override",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "One sentence: which rule fired.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "segments": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reserved for v2 per-range cadences (D6); unused in v1.",
+          "title": "Segments"
+        }
+      },
+      "required": [
+        "kind",
+        "field_order",
+        "confidence",
+        "reason"
+      ],
+      "title": "Cadence",
+      "type": "object"
+    },
+    "Encode": {
+      "additionalProperties": false,
+      "properties": {
+        "codec": {
+          "const": "x265",
+          "default": "x265",
+          "title": "Codec",
+          "type": "string"
+        },
+        "color": {
+          "default": "keep_601",
+          "description": "convert_709 is reserved (D8) and rejected in v1.",
+          "enum": [
+            "keep_601",
+            "convert_709"
+          ],
+          "title": "Color",
+          "type": "string"
+        },
+        "crf": {
+          "default": 18,
+          "title": "Crf",
+          "type": "number"
+        },
+        "depth": {
+          "default": 10,
+          "enum": [
+            8,
+            10
+          ],
+          "title": "Depth",
+          "type": "integer"
+        },
+        "extra_args": {
+          "description": "Appended last to the x265 argv.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Extra Args",
+          "type": "array"
+        },
+        "frame_threads": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Threads"
+        },
+        "max_cache_mb": {
+          "default": 4096,
+          "minimum": 64,
+          "title": "Max Cache Mb",
+          "type": "integer"
+        },
+        "pools": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "x265 --pools; null = the CPU affinity count.",
+          "title": "Pools"
+        },
+        "preset": {
+          "default": "medium",
+          "enum": [
+            "ultrafast",
+            "superfast",
+            "veryfast",
+            "faster",
+            "fast",
+            "medium",
+            "slow",
+            "slower",
+            "veryslow",
+            "placebo"
+          ],
+          "title": "Preset",
+          "type": "string"
+        },
+        "threads": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "VapourSynth core.num_threads.",
+          "title": "Threads"
+        }
+      },
+      "title": "Encode",
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "`cadence.evidence`: what the classifier measured (Design -> Recipe).",
+      "properties": {
+        "combed_run_length_histogram": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Combed Run Length Histogram",
+          "type": "object"
+        },
+        "detected_pattern": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detected Pattern"
+        },
+        "duplicate_period_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duplicate Period Score"
+        },
+        "field_order_consistency": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field Order Consistency"
+        },
+        "flag_interlaced_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flag Interlaced Percent"
+        },
+        "flag_rff_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flag Rff Percent"
+        },
+        "flag_tff_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flag Tff Percent"
+        },
+        "interlaced_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interlaced Percent"
+        },
+        "interlaced_segments": {
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "title": "Interlaced Segments",
+          "type": "array"
+        },
+        "near_duplicate_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Near Duplicate Percent"
+        },
+        "repeated_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repeated Percent"
+        },
+        "residual_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Residual Percent"
+        },
+        "residual_segments": {
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "title": "Residual Segments",
+          "type": "array"
+        },
+        "thresholds_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Thresholds Version"
+        },
+        "video_sourced_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Frames inside residual_segments / all pass-2 frames, % (the video-sourced share of a mixed title, D19).",
+          "title": "Video Sourced Percent"
+        }
+      },
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Plan": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "none",
+            "ignore_rff",
+            "ivtc",
+            "decimate",
+            "bob",
+            "hybrid",
+            "segmented",
+            "manual"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "cleanup": {
+          "description": "v2 (dering, dehalo, chroma_fix, dedot); must be empty.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Cleanup",
+          "type": "array"
+        },
+        "crop": {
+          "default": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "description": "left, right, top, bottom; all even.",
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Crop",
+          "type": "array"
+        },
+        "deinterlace": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "description": "QTempGaussMC stage settings: {stage: {kwarg: value}}; enum values by name; a bobber as {\"NNEDI3\": {kwarg: value}}.",
+          "title": "Deinterlace",
+          "type": "object"
+        },
+        "letterbox_crop": {
+          "default": false,
+          "title": "Letterbox Crop",
+          "type": "boolean"
+        },
+        "output_fps": {
+          "title": "Output Fps",
+          "type": "string"
+        },
+        "resizer": {
+          "default": "spline36",
+          "enum": [
+            "spline36",
+            "lanczos"
+          ],
+          "title": "Resizer",
+          "type": "string"
+        },
+        "rff": {
+          "description": "bs.VideoSource rff: false for soft_telecine, true otherwise.",
+          "title": "Rff",
+          "type": "boolean"
+        },
+        "sharpen": {
+          "default": 0.0,
+          "title": "Sharpen",
+          "type": "number"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Recomputed from crop + PAR; must equal that value if given.",
+          "title": "Target"
+        }
+      },
+      "required": [
+        "action",
+        "output_fps",
+        "rff"
+      ],
+      "title": "Plan",
+      "type": "object"
+    },
+    "Segment": {
+      "additionalProperties": false,
+      "description": "A time range in seconds with its half-open frame range.",
+      "properties": {
+        "end_frame": {
+          "title": "End Frame",
+          "type": "integer"
+        },
+        "end_s": {
+          "title": "End S",
+          "type": "number"
+        },
+        "start_frame": {
+          "title": "Start Frame",
+          "type": "integer"
+        },
+        "start_s": {
+          "title": "Start S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_s",
+        "end_s",
+        "start_frame",
+        "end_frame"
+      ],
+      "title": "Segment",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Facts about `source.mkv`, measured at classify time.",
+      "properties": {
+        "dar": {
+          "title": "Dar",
+          "type": "string"
+        },
+        "duration_s": {
+          "description": "ffprobe duration of source.mkv.",
+          "title": "Duration S",
+          "type": "number"
+        },
+        "first_pts_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "pts of the first decoded frame (BestSource frame 0, the first line of its timecodes); the mux --sync value.",
+          "title": "First Pts Ms"
+        },
+        "frames_coded": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "BestSource frame count with rff=False.",
+          "title": "Frames Coded"
+        },
+        "frames_rff": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "BestSource frame count with rff=True.",
+          "title": "Frames Rff"
+        },
+        "par": {
+          "description": "Pixel aspect ratio, e.g. 8:9 (NTSC 4:3) or 32:27 (NTSC 16:9).",
+          "title": "Par",
+          "type": "string"
+        },
+        "path": {
+          "default": "source.mkv",
+          "title": "Path",
+          "type": "string"
+        },
+        "resolution": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Resolution",
+          "type": "array"
+        },
+        "standard": {
+          "enum": [
+            "ntsc",
+            "pal"
+          ],
+          "title": "Standard",
+          "type": "string"
+        },
+        "stream_fps": {
+          "title": "Stream Fps",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resolution",
+        "par",
+        "dar",
+        "stream_fps",
+        "standard",
+        "duration_s"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "SubtitleTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "copy": {
+          "default": true,
+          "title": "Copy",
+          "type": "boolean"
+        },
+        "default": {
+          "default": false,
+          "title": "Default",
+          "type": "boolean"
+        },
+        "forced": {
+          "default": false,
+          "title": "Forced",
+          "type": "boolean"
+        },
+        "format": {
+          "const": "vobsub",
+          "default": "vobsub",
+          "title": "Format",
+          "type": "string"
+        },
+        "id": {
+          "description": "mkvmerge track id in source.mkv.",
+          "title": "Id",
+          "type": "integer"
+        },
+        "lang": {
+          "default": "und",
+          "title": "Lang",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "ocr": {
+          "default": false,
+          "title": "Ocr",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "SubtitleTrack",
+      "type": "object"
+    },
+    "Tracks": {
+      "additionalProperties": false,
+      "properties": {
+        "audio": {
+          "items": {
+            "$ref": "#/$defs/AudioTrack"
+          },
+          "title": "Audio",
+          "type": "array"
+        },
+        "chapters": {
+          "default": true,
+          "title": "Chapters",
+          "type": "boolean"
+        },
+        "subtitles": {
+          "items": {
+            "$ref": "#/$defs/SubtitleTrack"
+          },
+          "title": "Subtitles",
+          "type": "array"
+        }
+      },
+      "title": "Tracks",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The per-title decision record (`titles/{n}/recipe.json`).",
+  "properties": {
+    "cadence": {
+      "$ref": "#/$defs/Cadence"
+    },
+    "disc_id": {
+      "title": "Disc Id",
+      "type": "string"
+    },
+    "encode": {
+      "$ref": "#/$defs/Encode"
+    },
+    "output_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output Name"
+    },
+    "plan": {
+      "$ref": "#/$defs/Plan"
+    },
+    "schema": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema",
+      "type": "integer"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "title": {
+      "minimum": 1,
+      "title": "Title",
+      "type": "integer"
+    },
+    "tracks": {
+      "$ref": "#/$defs/Tracks"
+    }
+  },
+  "required": [
+    "disc_id",
+    "title",
+    "source",
+    "cadence",
+    "plan"
+  ],
+  "title": "Recipe",
+  "type": "object"
+}
