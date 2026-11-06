@@ -1,0 +1,26 @@
+{
+  "kind": "deinterlaced_telecine",
+  "action": "decimate",
+  "era": "late-2000s TV",
+  "notes": "16:9 TV episode: progressive 29.97 frames with one duplicate in five. M0 clip dtel: VDecimate removed the repeat; the user found a slow-motion shot (00:36-00:46 of the clip) choppy, which the follow-up traced to the shot itself (no remaining repeats, no skipped steps).",
+  "confirmed": true,
+  "disc": "tv-a",
+  "captured_with": {
+    "script": "scripts/capture_fixture.sh + scripts/capture_analysis.py",
+    "plan": "dvd-pipeline_3f9c2e71 Unit 1 step 5",
+    "date": "2026-11-05",
+    "versions": [
+      "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+      "lsdvd 0.21 - GPL Copyright (c) 2002-2005, 2014 \"Written\" by Chris Phillips <acid_kewpie@users.sf.net>",
+      "VapourSynth core R82",
+      "bs com.vapoursynth.bestsource PluginVersion(major=23, minor=0)",
+      "vivtc org.ivtc.v PluginVersion(major=1, minor=0)"
+    ],
+    "coded_frames": 97290,
+    "idet_frames": 97290,
+    "match_frames": 97290,
+    "pass2_field_order": "bff",
+    "pass2_field_order_rule": "pass-1 multi-frame majority, tff if tied",
+    "pass2_graph": "bs.VideoSource(rff=True) -> std.SetFieldBased(1) -> vivtc.VFM(order=0, field=2) -> vivtc.VDecimate(dryrun=True)"
+  }
+}

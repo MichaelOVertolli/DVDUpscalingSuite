@@ -1,0 +1,26 @@
+{
+  "kind": "mixed",
+  "action": "manual",
+  "era": "mid-1990s TV",
+  "notes": "4:3 TV episode: telecined film body with a broken cadence, ending in ~40-60 s of pure 60i credits (every episode on the disc does). M0 chose hybrid by hand on a 204-s clip of the tail: comb-free, the 60i credits judder (D16 = A), and the picture is soft from the ~4.8 Mbps source. The expected classifier action is manual (D19 = C, user 2026-11-06: every mixed title stops in v1); hybrid was M0's hand choice for the clip.",
+  "confirmed": true,
+  "disc": "tv-b",
+  "captured_with": {
+    "script": "scripts/capture_fixture.sh + scripts/capture_analysis.py",
+    "plan": "dvd-pipeline_3f9c2e71 Unit 1 step 5",
+    "date": "2026-11-05",
+    "versions": [
+      "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+      "lsdvd 0.21 - GPL Copyright (c) 2002-2005, 2014 \"Written\" by Chris Phillips <acid_kewpie@users.sf.net>",
+      "VapourSynth core R82",
+      "bs com.vapoursynth.bestsource PluginVersion(major=23, minor=0)",
+      "vivtc org.ivtc.v PluginVersion(major=1, minor=0)"
+    ],
+    "coded_frames": 79798,
+    "idet_frames": 79798,
+    "match_frames": 79798,
+    "pass2_field_order": "tff",
+    "pass2_field_order_rule": "pass-1 multi-frame majority, tff if tied",
+    "pass2_graph": "bs.VideoSource(rff=True) -> std.SetFieldBased(2) -> vivtc.VFM(order=1, field=2) -> vivtc.VDecimate(dryrun=True)"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "frames": {
+    "coded": 176344,
+    "pass1": 176344,
+    "pass2": 176344,
+    "pass2_grid": "30000/1001"
+  },
+  "field_order": {
+    "dominant": "tff",
+    "pass1_multi_tff": 176283,
+    "pass1_multi_bff": 0,
+    "pass2_order": "tff",
+    "rule": "pass-1 multi-frame majority, tff if tied"
+  },
+  "evidence": {
+    "flag_interlaced_percent": 99.991,
+    "flag_rff_percent": 0.0,
+    "flag_tff_percent": 100.0,
+    "interlaced_percent": 99.965,
+    "repeated_percent": 23.128,
+    "field_order_consistency": 1.0,
+    "interlaced_segments": [
+      {
+        "start_s": 1.0,
+        "end_s": 5612.0,
+        "start_frame": 30,
+        "end_frame": 168192
+      },
+      {
+        "start_s": 5613.0,
+        "end_s": 5884.0,
+        "start_frame": 168222,
+        "end_frame": 176344
+      }
+    ],
+    "residual_percent": 0.0,
+    "residual_segments": [],
+    "combed_run_length_histogram": {},
+    "duplicate_period_score": 0.821,
+    "near_duplicate_percent": 18.518,
+    "detected_pattern": null,
+    "thresholds_version": null
+  },
+  "pending": {
+    "detected_pattern": "a classifier output (Unit 2)",
+    "thresholds_version": "a classifier output (Unit 2)"
+  },
+  "rules": {
+    "interlaced_segments": "pass 1: 1-s buckets of pts_time with >= 50% multi-frame tff/bff, adjacent buckets merged; frames half-open",
+    "residual_segments": "pass 2: 1-s buckets on the 30000/1001 grid with >= 20% _Combed, gaps <= 1 s merged, padded 0.5 s; frames half-open",
+    "combed_run_length_histogram": "run length of consecutive _Combed frames -> count",
+    "near_duplicate_percent": "pass 2: frame n is a near-duplicate when VDecimateTotalDiff[n] <= r x max(VDecimateTotalDiff[n-1], VDecimateTotalDiff[n+1]); first and last frames never; share of all pass-2 frames",
+    "near_dup_ratio": 0.3,
+    "duplicate_period_score": "share of non-overlapping 5-frame windows from frame 0 (full windows only) with exactly one near-duplicate"
+  },
+  "capture_versions": [
+    "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+    "lsdvd 0.21 - GPL Copyright (c) 2002-2005, 2014 \"Written\" by Chris Phillips <acid_kewpie@users.sf.net>",
+    "VapourSynth core R82",
+    "bs com.vapoursynth.bestsource PluginVersion(major=23, minor=0)",
+    "vivtc org.ivtc.v PluginVersion(major=1, minor=0)"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "kind": "hard_telecine",
+  "action": "ivtc",
+  "era": "late-2000s feature film",
+  "notes": "16:9 feature film, TFF, film 3:2 with a field-shifted phase: the realistic hard-telecine case. Ends in a ~4.5-min 60i credit crawl that VFM field-matches cleanly (0 _Combed on M0 clip hard-a), so it is IVTC'd as film; the user saw the crawl judder (D16 = A accepts it). Film body viewed fine.",
+  "confirmed": true,
+  "disc": "film-b",
+  "captured_with": {
+    "script": "scripts/capture_fixture.sh + scripts/capture_analysis.py",
+    "plan": "dvd-pipeline_3f9c2e71 Unit 1 step 5",
+    "date": "2026-11-05",
+    "versions": [
+      "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+      "lsdvd 0.21 - GPL Copyright (c) 2002-2005, 2014 \"Written\" by Chris Phillips <acid_kewpie@users.sf.net>",
+      "VapourSynth core R82",
+      "bs com.vapoursynth.bestsource PluginVersion(major=23, minor=0)",
+      "vivtc org.ivtc.v PluginVersion(major=1, minor=0)"
+    ],
+    "coded_frames": 176344,
+    "idet_frames": 176344,
+    "match_frames": 176344,
+    "pass2_field_order": "tff",
+    "pass2_field_order_rule": "pass-1 multi-frame majority, tff if tied",
+    "pass2_graph": "bs.VideoSource(rff=True) -> std.SetFieldBased(2) -> vivtc.VFM(order=1, field=2) -> vivtc.VDecimate(dryrun=True)"
+  }
+}

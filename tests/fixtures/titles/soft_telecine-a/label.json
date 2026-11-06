@@ -1,0 +1,26 @@
+{
+  "kind": "soft_telecine",
+  "action": "ignore_rff",
+  "era": "late-1990s feature film",
+  "notes": "16:9 letterboxed feature film, 2 h 16 min. Soft telecine: coded progressive 23.976 frames with RFF flags (the step 2 fixture decision). M0 clips soft-a (start of the feature) and soft-b (last 10 min): viewed fine, no drift; ignore_rff + AssumeFPS(24000/1001) held the grid within 0.4 ms at every 10-min mark.",
+  "confirmed": true,
+  "disc": "film-a",
+  "captured_with": {
+    "script": "scripts/capture_fixture.sh + scripts/capture_analysis.py",
+    "plan": "dvd-pipeline_3f9c2e71 Unit 1 step 5",
+    "date": "2026-11-05",
+    "versions": [
+      "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+      "lsdvd 0.21 - GPL Copyright (c) 2002-2005, 2014 \"Written\" by Chris Phillips <acid_kewpie@users.sf.net>",
+      "VapourSynth core R82",
+      "bs com.vapoursynth.bestsource PluginVersion(major=23, minor=0)",
+      "vivtc org.ivtc.v PluginVersion(major=1, minor=0)"
+    ],
+    "coded_frames": 196158,
+    "idet_frames": 196158,
+    "match_frames": 245197,
+    "pass2_field_order": "tff",
+    "pass2_field_order_rule": "pass-1 multi-frame majority, tff if tied",
+    "pass2_graph": "bs.VideoSource(rff=True) -> std.SetFieldBased(2) -> vivtc.VFM(order=1, field=2) -> vivtc.VDecimate(dryrun=True)"
+  }
+}

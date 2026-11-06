@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "frames": {
+    "coded": 6989,
+    "pass1": 6989,
+    "pass2": 6989,
+    "pass2_grid": "30000/1001"
+  },
+  "field_order": {
+    "dominant": "bff",
+    "pass1_multi_tff": 0,
+    "pass1_multi_bff": 36,
+    "pass2_order": "bff",
+    "rule": "pass-1 multi-frame majority, tff if tied"
+  },
+  "evidence": {
+    "flag_interlaced_percent": 100.0,
+    "flag_rff_percent": 0.0,
+    "flag_tff_percent": 100.0,
+    "interlaced_percent": 0.515,
+    "repeated_percent": 0.0,
+    "field_order_consistency": 1.0,
+    "interlaced_segments": [
+      {
+        "start_s": 232.0,
+        "end_s": 234.0,
+        "start_frame": 6954,
+        "end_frame": 6989
+      }
+    ],
+    "residual_percent": 5.995,
+    "residual_segments": [
+      {
+        "start_s": 18.5,
+        "end_s": 25.5,
+        "start_frame": 555,
+        "end_frame": 765
+      },
+      {
+        "start_s": 70.5,
+        "end_s": 72.5,
+        "start_frame": 2113,
+        "end_frame": 2173
+      },
+      {
+        "start_s": 74.5,
+        "end_s": 76.5,
+        "start_frame": 2233,
+        "end_frame": 2293
+      },
+      {
+        "start_s": 79.5,
+        "end_s": 84.5,
+        "start_frame": 2383,
+        "end_frame": 2533
+      },
+      {
+        "start_s": 121.5,
+        "end_s": 123.5,
+        "start_frame": 3642,
+        "end_frame": 3702
+      },
+      {
+        "start_s": 153.5,
+        "end_s": 159.5,
+        "start_frame": 4601,
+        "end_frame": 4781
+      },
+      {
+        "start_s": 167.5,
+        "end_s": 169.5,
+        "start_frame": 5020,
+        "end_frame": 5080
+      },
+      {
+        "start_s": 170.5,
+        "end_s": 173.5,
+        "start_frame": 5110,
+        "end_frame": 5200
+      },
+      {
+        "start_s": 214.5,
+        "end_s": 216.5,
+        "start_frame": 6429,
+        "end_frame": 6489
+      }
+    ],
+    "combed_run_length_histogram": {
+      "1": 20,
+      "2": 64,
+      "3": 6,
+      "4": 11,
+      "5": 2,
+      "6": 6,
+      "7": 1,
+      "10": 5,
+      "11": 2,
+      "15": 1,
+      "20": 1,
+      "23": 1,
+      "26": 1
+    },
+    "duplicate_period_score": 0.0129,
+    "near_duplicate_percent": 50.007,
+    "detected_pattern": null,
+    "thresholds_version": null
+  },
+  "pending": {
+    "detected_pattern": "a classifier output (Unit 2)",
+    "thresholds_version": "a classifier output (Unit 2)"
+  },
+  "rules": {
+    "interlaced_segments": "pass 1: 1-s buckets of pts_time with >= 50% multi-frame tff/bff, adjacent buckets merged; frames half-open",
+    "residual_segments": "pass 2: 1-s buckets on the 30000/1001 grid with >= 20% _Combed, gaps <= 1 s merged, padded 0.5 s; frames half-open",
+    "combed_run_length_histogram": "run length of consecutive _Combed frames -> count",
+    "near_duplicate_percent": "pass 2: frame n is a near-duplicate when VDecimateTotalDiff[n] <= r x max(VDecimateTotalDiff[n-1], VDecimateTotalDiff[n+1]); first and last frames never; share of all pass-2 frames",
+    "near_dup_ratio": 0.3,
+    "duplicate_period_score": "share of non-overlapping 5-frame windows from frame 0 (full windows only) with exactly one near-duplicate"
+  },
+  "capture_versions": [
+    "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+    "lsdvd 0.21 - GPL Copyright (c) 2002-2005, 2014 \"Written\" by Chris Phillips <acid_kewpie@users.sf.net>",
+    "VapourSynth core R82",
+    "bs com.vapoursynth.bestsource PluginVersion(major=23, minor=0)",
+    "vivtc org.ivtc.v PluginVersion(major=1, minor=0)"
+  ]
+}

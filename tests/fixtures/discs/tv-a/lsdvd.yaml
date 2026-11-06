@@ -1,0 +1,588 @@
+lsdvd = {
+  'device' : 'tv-a',
+  'title' : 'tv-a',
+  'vmg_id' : "DVDVIDEO-VMG",
+  'provider_id' : "tv-a",
+  'track' : [
+    {
+      'ix' : 1,
+      'length' : 10.467,
+      'vts_id' : "DVDVIDEO-VTS",
+      'vts' : 1,
+      'ttn' : 1,
+      'fps' : 29.97,
+      'format' : 'NTSC',
+      'aspect' : '16/9',
+      'width' : 720,
+      'height' : 480,
+      'df' : 'Letterbox',
+      'palette' : [
+        "4be45d",
+        "108080",
+        "266fe4",
+        "d58080",
+        "bd9188",
+        "c46e87",
+        "c56e74",
+        "bf901b",
+        "60d5bd",
+        "89b739",
+        "4baecf",
+        "902177",
+        "1c76b8",
+        "7c9294",
+        "967966",
+        "47a37c"
+      ],
+      'angles' : 1,
+      'audio' : [
+      ],
+      'chapter' : [
+        {
+          'ix' : 1,
+          'length' : 10.467,
+          'startcell' : 1        }      ],
+      'cell' : [
+        {
+          'ix' : 1,
+          'length' : 10.467,
+          'first_sector' : 0,
+          'last_sector' : 3833        }      ],
+      'subp' : [
+      ]
+    },
+    {
+      'ix' : 2,
+      'length' : 11.066,
+      'vts_id' : "DVDVIDEO-VTS",
+      'vts' : 2,
+      'ttn' : 1,
+      'fps' : 29.97,
+      'format' : 'NTSC',
+      'aspect' : '16/9',
+      'width' : 720,
+      'height' : 480,
+      'df' : 'Letterbox',
+      'palette' : [
+        "4be45d",
+        "108080",
+        "266fe4",
+        "d58080",
+        "bd9188",
+        "c46e87",
+        "c56e74",
+        "bf901b",
+        "60d5bd",
+        "89b739",
+        "4baecf",
+        "902177",
+        "1c76b8",
+        "7c9294",
+        "967966",
+        "47a37c"
+      ],
+      'angles' : 1,
+      'audio' : [
+        {
+          'ix' : 1,
+          'langcode' : 'xx',
+          'language' : 'Unknown',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x80"        }      ],
+      'chapter' : [
+        {
+          'ix' : 1,
+          'length' : 11.066,
+          'startcell' : 1        }      ],
+      'cell' : [
+        {
+          'ix' : 1,
+          'length' : 11.066,
+          'first_sector' : 0,
+          'last_sector' : 4638        }      ],
+      'subp' : [
+      ]
+    },
+    {
+      'ix' : 3,
+      'length' : 31.066,
+      'vts_id' : "DVDVIDEO-VTS",
+      'vts' : 3,
+      'ttn' : 1,
+      'fps' : 29.97,
+      'format' : 'NTSC',
+      'aspect' : '4/3',
+      'width' : 720,
+      'height' : 480,
+      'df' : '?',
+      'palette' : [
+        "4be45d",
+        "108080",
+        "266fe4",
+        "d58080",
+        "bd9188",
+        "c46e87",
+        "c56e74",
+        "bf901b",
+        "60d5bd",
+        "89b739",
+        "4baecf",
+        "902177",
+        "1c76b8",
+        "7c9294",
+        "967966",
+        "47a37c"
+      ],
+      'angles' : 1,
+      'audio' : [
+        {
+          'ix' : 1,
+          'langcode' : 'xx',
+          'language' : 'Unknown',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x80"        }      ],
+      'chapter' : [
+        {
+          'ix' : 1,
+          'length' : 31.066,
+          'startcell' : 1        }      ],
+      'cell' : [
+        {
+          'ix' : 1,
+          'length' : 31.066,
+          'first_sector' : 0,
+          'last_sector' : 11060        }      ],
+      'subp' : [
+      ]
+    },
+    {
+      'ix' : 4,
+      'length' : 3243.000,
+      'vts_id' : "DVDVIDEO-VTS",
+      'vts' : 4,
+      'ttn' : 1,
+      'fps' : 29.97,
+      'format' : 'NTSC',
+      'aspect' : '16/9',
+      'width' : 720,
+      'height' : 480,
+      'df' : 'Letterbox',
+      'palette' : [
+        "4be45d",
+        "108080",
+        "266fe4",
+        "d58080",
+        "bd9188",
+        "c46e87",
+        "c56e74",
+        "bf901b",
+        "60d5bd",
+        "89b739",
+        "4baecf",
+        "902177",
+        "1c76b8",
+        "7c9294",
+        "967966",
+        "47a37c"
+      ],
+      'angles' : 1,
+      'audio' : [
+        {
+          'ix' : 1,
+          'langcode' : 'en',
+          'language' : 'English',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x80"        },
+        {
+          'ix' : 2,
+          'langcode' : 'en',
+          'language' : 'English',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 6,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x81"        },
+        {
+          'ix' : 3,
+          'langcode' : 'es',
+          'language' : 'Espanol',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x82"        }      ],
+      'chapter' : [
+        {
+          'ix' : 1,
+          'length' : 599.500,
+          'startcell' : 1        },
+        {
+          'ix' : 2,
+          'length' : 599.500,
+          'startcell' : 2        },
+        {
+          'ix' : 3,
+          'length' : 599.000,
+          'startcell' : 3        },
+        {
+          'ix' : 4,
+          'length' : 599.500,
+          'startcell' : 4        },
+        {
+          'ix' : 5,
+          'length' : 599.500,
+          'startcell' : 5        },
+        {
+          'ix' : 6,
+          'length' : 188.000,
+          'startcell' : 6        },
+        {
+          'ix' : 7,
+          'length' : 57.500,
+          'startcell' : 7        },
+        {
+          'ix' : 8,
+          'length' : 0.500,
+          'startcell' : 8        }      ],
+      'cell' : [
+        {
+          'ix' : 1,
+          'length' : 599.500,
+          'first_sector' : 0,
+          'last_sector' : 190920        },
+        {
+          'ix' : 2,
+          'length' : 599.500,
+          'first_sector' : 190921,
+          'last_sector' : 393759        },
+        {
+          'ix' : 3,
+          'length' : 599.000,
+          'first_sector' : 393760,
+          'last_sector' : 571342        },
+        {
+          'ix' : 4,
+          'length' : 599.500,
+          'first_sector' : 571343,
+          'last_sector' : 747949        },
+        {
+          'ix' : 5,
+          'length' : 599.500,
+          'first_sector' : 747950,
+          'last_sector' : 926531        },
+        {
+          'ix' : 6,
+          'length' : 188.000,
+          'first_sector' : 926532,
+          'last_sector' : 978048        },
+        {
+          'ix' : 7,
+          'length' : 57.500,
+          'first_sector' : 978049,
+          'last_sector' : 986804        },
+        {
+          'ix' : 8,
+          'length' : 0.500,
+          'first_sector' : 986805,
+          'last_sector' : 986866        }      ],
+      'subp' : [
+      ]
+    },
+    {
+      'ix' : 5,
+      'length' : 2989.233,
+      'vts_id' : "DVDVIDEO-VTS",
+      'vts' : 5,
+      'ttn' : 1,
+      'fps' : 29.97,
+      'format' : 'NTSC',
+      'aspect' : '16/9',
+      'width' : 720,
+      'height' : 480,
+      'df' : 'Letterbox',
+      'palette' : [
+        "4be45d",
+        "108080",
+        "266fe4",
+        "d58080",
+        "bd9188",
+        "c46e87",
+        "c56e74",
+        "bf901b",
+        "60d5bd",
+        "89b739",
+        "4baecf",
+        "902177",
+        "1c76b8",
+        "7c9294",
+        "967966",
+        "47a37c"
+      ],
+      'angles' : 1,
+      'audio' : [
+        {
+          'ix' : 1,
+          'langcode' : 'en',
+          'language' : 'English',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x80"        },
+        {
+          'ix' : 2,
+          'langcode' : 'en',
+          'language' : 'English',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 6,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x81"        },
+        {
+          'ix' : 3,
+          'langcode' : 'es',
+          'language' : 'Espanol',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x82"        }      ],
+      'chapter' : [
+        {
+          'ix' : 1,
+          'length' : 599.500,
+          'startcell' : 1        },
+        {
+          'ix' : 2,
+          'length' : 599.500,
+          'startcell' : 2        },
+        {
+          'ix' : 3,
+          'length' : 599.000,
+          'startcell' : 3        },
+        {
+          'ix' : 4,
+          'length' : 599.500,
+          'startcell' : 4        },
+        {
+          'ix' : 5,
+          'length' : 533.000,
+          'startcell' : 5        },
+        {
+          'ix' : 6,
+          'length' : 58.000,
+          'startcell' : 6        },
+        {
+          'ix' : 7,
+          'length' : 0.734,
+          'startcell' : 7        }      ],
+      'cell' : [
+        {
+          'ix' : 1,
+          'length' : 599.500,
+          'first_sector' : 0,
+          'last_sector' : 199618        },
+        {
+          'ix' : 2,
+          'length' : 599.500,
+          'first_sector' : 199619,
+          'last_sector' : 406661        },
+        {
+          'ix' : 3,
+          'length' : 599.000,
+          'first_sector' : 406662,
+          'last_sector' : 581288        },
+        {
+          'ix' : 4,
+          'length' : 599.500,
+          'first_sector' : 581289,
+          'last_sector' : 770444        },
+        {
+          'ix' : 5,
+          'length' : 533.000,
+          'first_sector' : 770445,
+          'last_sector' : 930638        },
+        {
+          'ix' : 6,
+          'length' : 58.000,
+          'first_sector' : 930639,
+          'last_sector' : 938244        },
+        {
+          'ix' : 7,
+          'length' : 0.734,
+          'first_sector' : 938245,
+          'last_sector' : 938337        }      ],
+      'subp' : [
+      ]
+    },
+    {
+      'ix' : 6,
+      'length' : 3102.166,
+      'vts_id' : "DVDVIDEO-VTS",
+      'vts' : 6,
+      'ttn' : 1,
+      'fps' : 29.97,
+      'format' : 'NTSC',
+      'aspect' : '16/9',
+      'width' : 720,
+      'height' : 480,
+      'df' : 'Letterbox',
+      'palette' : [
+        "4be45d",
+        "108080",
+        "266fe4",
+        "d58080",
+        "bd9188",
+        "c46e87",
+        "c56e74",
+        "bf901b",
+        "60d5bd",
+        "89b739",
+        "4baecf",
+        "902177",
+        "1c76b8",
+        "7c9294",
+        "967966",
+        "47a37c"
+      ],
+      'angles' : 1,
+      'audio' : [
+        {
+          'ix' : 1,
+          'langcode' : 'en',
+          'language' : 'English',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x80"        },
+        {
+          'ix' : 2,
+          'langcode' : 'en',
+          'language' : 'English',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 6,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x81"        },
+        {
+          'ix' : 3,
+          'langcode' : 'es',
+          'language' : 'Espanol',
+          'format' : 'ac3',
+          'frequency' : 48000,
+          'quantization' : 'drc',
+          'channels' : 2,
+          'ap_mode' : 0,
+          'content' : 'Undefined',
+          'streamid' : "0x82"        }      ],
+      'chapter' : [
+        {
+          'ix' : 1,
+          'length' : 599.500,
+          'startcell' : 1        },
+        {
+          'ix' : 2,
+          'length' : 599.500,
+          'startcell' : 2        },
+        {
+          'ix' : 3,
+          'length' : 599.000,
+          'startcell' : 3        },
+        {
+          'ix' : 4,
+          'length' : 599.500,
+          'startcell' : 4        },
+        {
+          'ix' : 5,
+          'length' : 599.500,
+          'startcell' : 5        },
+        {
+          'ix' : 6,
+          'length' : 43.500,
+          'startcell' : 6        },
+        {
+          'ix' : 7,
+          'length' : 59.500,
+          'startcell' : 7        },
+        {
+          'ix' : 8,
+          'length' : 2.166,
+          'startcell' : 8        }      ],
+      'cell' : [
+        {
+          'ix' : 1,
+          'length' : 599.500,
+          'first_sector' : 0,
+          'last_sector' : 193902        },
+        {
+          'ix' : 2,
+          'length' : 599.500,
+          'first_sector' : 193903,
+          'last_sector' : 378575        },
+        {
+          'ix' : 3,
+          'length' : 599.000,
+          'first_sector' : 378576,
+          'last_sector' : 574129        },
+        {
+          'ix' : 4,
+          'length' : 599.500,
+          'first_sector' : 574130,
+          'last_sector' : 739186        },
+        {
+          'ix' : 5,
+          'length' : 599.500,
+          'first_sector' : 739187,
+          'last_sector' : 917344        },
+        {
+          'ix' : 6,
+          'length' : 43.500,
+          'first_sector' : 917345,
+          'last_sector' : 928768        },
+        {
+          'ix' : 7,
+          'length' : 59.500,
+          'first_sector' : 928769,
+          'last_sector' : 936359        },
+        {
+          'ix' : 8,
+          'length' : 2.166,
+          'first_sector' : 936360,
+          'last_sector' : 936511        }      ],
+      'subp' : [
+      ]
+    }
+  ],
+  'dvddiscid' : '66f5e30df2b1b14831ca37b166540872',
+  'longest_track' : 4
+}

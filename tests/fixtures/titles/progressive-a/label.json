@@ -1,0 +1,26 @@
+{
+  "kind": "progressive",
+  "action": "none",
+  "era": "early-2000s video",
+  "notes": "4:3 video, 14.985p content doubled to 29.97: every other frame repeats its predecessor (48.7% of frames by the survey's tblend measure). Passthrough at 29.97, never decimated to 14.985 (user decision 2026-11-05). The user saw it as choppy on camera moves (M0 clip prog); the output reproduces the source exactly. Two other titles on the disc share the pattern. LPCM audio.",
+  "confirmed": true,
+  "disc": "music-a",
+  "captured_with": {
+    "script": "scripts/capture_fixture.sh + scripts/capture_analysis.py",
+    "plan": "dvd-pipeline_3f9c2e71 Unit 1 step 5",
+    "date": "2026-11-05",
+    "versions": [
+      "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+      "lsdvd 0.21 - GPL Copyright (c) 2002-2005, 2014 \"Written\" by Chris Phillips <acid_kewpie@users.sf.net>",
+      "VapourSynth core R82",
+      "bs com.vapoursynth.bestsource PluginVersion(major=23, minor=0)",
+      "vivtc org.ivtc.v PluginVersion(major=1, minor=0)"
+    ],
+    "coded_frames": 6989,
+    "idet_frames": 6989,
+    "match_frames": 6989,
+    "pass2_field_order": "bff",
+    "pass2_field_order_rule": "pass-1 multi-frame majority, tff if tied",
+    "pass2_graph": "bs.VideoSource(rff=True) -> std.SetFieldBased(1) -> vivtc.VFM(order=0, field=2) -> vivtc.VDecimate(dryrun=True)"
+  }
+}
