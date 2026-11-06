@@ -4,5 +4,7 @@ __version__ = "0.1.0"
 
 
 def main() -> None:
-    """Placeholder entry point: prints the version. The typer CLI replaces it (plan Unit 2)."""
-    print(f"dvdup {__version__} (placeholder CLI; the pipeline commands are not implemented yet)")
+    """Console entry point: the typer app in dvdup.cli."""
+    from dvdup.cli import app
+
+    app()
