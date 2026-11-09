@@ -666,7 +666,7 @@ first match — `grep -m1`, `sed -n 1,1p`, head-style line addressing — reads
 all zeros and silently classifies everything as progressive. **Take the last
 summary block.** A scanning parser that overwrites its accumulator on each
 match gets this right by accident; a line-positional one does not. This is
-very likely the same shape of defect as the reference implementation's bug in
+very likely the same shape of problem as the one noted for a surveyed project in
 §8.
 
 **Synthetic fixtures do not work for this stage.** Two attempts, both useless:
@@ -726,7 +726,7 @@ Three consequences:
   with its own method and rejoin. That turns `mixed` from "ask a human" into
   "a recipe with per-range entries" — the `cadence.segments` list in §4.
   Cut all segments in a single pass; re-seeking from frame 0 per segment is
-  what makes the reference implementation take 3–4 hours per hour of video.
+  why a surveyed project (§8) takes 3–4 hours per hour of video.
 - **Gotcha: the frame-rate collision in mixed titles.** De-telecined film
   (23.976) and deinterlaced video (29.97/59.94) in the same title cannot be
   unified without dropping or inventing frames — removing the telecine removed
@@ -1064,6 +1064,12 @@ stages, log every command, real titles for classifier tests, small commits.
 
 ## 8. Prior art — findings, already extracted
 
+> **Note on the wording below.** Phrases such as "worth reading", "worth stealing", "reference" and
+> "reviewed" record decisions made when this sketch was written. This project read and copied no
+> third-party application code (see [security.md](security.md)). Nothing listed in this section is
+> to be read or copied; it is kept as a record of provenance. The remarks about named projects are
+> descriptions of what each project does, as they stood on the review date.
+
 **This section is the phase-1 artifact described in §6a.** Four projects were
 reviewed on 2026-11-02 and everything useful from them has been **paraphrased
 into §3–§5 of this document**. The clones were deleted afterward.
@@ -1123,31 +1129,27 @@ against the several weeks M2 would have cost from a blank page.
 
 ### Also worth evaluating
 
-- **`Markus-Pasanen/rip-tear`** — **reviewed 2026-11-02; do not use as a base.**
-  MIT, 979 LOC, no tests, Windows + NVIDIA RTX only, AI-centric (NV Video
-  Super Resolution). Critically: **no cadence handling whatsoever** — zero
-  references to IVTC/telecine/fieldmatch/decimate anywhere in the repo. Every
-  source gets `bwdif=0:0`, which is `send_frame` + **`parity=tff` forced**
-  (default is `auto`) + `deint=all`, so it blends hard-telecined film into
-  29.97, inverts field order on BFF discs, and deinterlaces progressive frames
-  for no reason. The two code paths even disagree — the `.bat` uses
-  `parity=auto`, the Python forces TFF. Also pipes frames through 8-bit RGB24
-  (double chroma resample), tags output BT.709 unconditionally from a BT.601
-  source, and its status banner prints "10-bit" while passing `-pix_fmt
-  yuv420p`. Worth stealing only two things: the remux call
-  (`-map_chapters 1 -c copy` with a documented fallback retry when chapters
-  fail) and `lib/tools/clip.bat`, which samples a test clip from a *random*
-  offset between 500–3000s — adopt that for the bench/QC stage, since a fixed
-  offset tends to land on credits.
+- **`Markus-Pasanen/rip-tear`** — reviewed 2026-11-02; not chosen as a base.
+  MIT, 979 LOC, no tests, Windows + NVIDIA RTX only, built around AI upscaling
+  (NV Video Super Resolution). It has no cadence handling: no references to
+  IVTC, telecine, fieldmatch or decimate. Every source goes through
+  `bwdif=0:0`, which is `send_frame` + `parity=tff` forced (default is `auto`)
+  + `deint=all`, so it deinterlaces every source the same way, whatever its
+  cadence or field order. The `.bat` uses `parity=auto` and the Python forces
+  TFF. It also passes frames through 8-bit RGB24 and tags output BT.709 from
+  a BT.601 source. This project's pipeline differs on each of these points.
+  Two details were noted when this sketch was written: the remux call
+  (`-map_chapters 1 -c copy` with a fallback retry when chapters fail) and
+  `lib/tools/clip.bat`, which samples a test clip from a random offset between
+  500–3000s. The idea of a random offset was adopted for the bench stage,
+  since a fixed offset tends to land on credits; no code was read or copied.
 - **`ryantate314/dvd-upscaling`** — **reviewed 2026-11-02; fully extracted.**
   A TV-series archive on headless Debian. Only 63 lines of
   code (a 19-line `extract_title.sh`, a 44-line `.vpy`), single commit, and
-  **no LICENSE file** — absent a license it is all-rights-reserved and legally
-  unusable as a base regardless of merit. Its upscaling stage is declared "not
-  yet wired up" and planned around Real-ESRGAN/TensorRT on an RTX card, i.e.
-  the opposite of your requirement.
-  **But its `notes.md` and `README.md` are the most valuable documents in this
-  whole survey.** Same toolchain as this plan (ddrescue → dvdbackup →
+  **no LICENSE file**, so no licence for reuse applies. Its upscaling stage is
+  declared "not yet wired up" and planned around Real-ESRGAN/TensorRT on an RTX
+  card, which is an AI upscaler, unlike this project.
+  **Its `notes.md` and `README.md` record detailed findings.** Same toolchain as this plan (ddrescue → dvdbackup →
   `-f dvdvideo` → VapourSynth VFM/VDecimate + conditional QTGMC), proven on
   Linux, with every gotcha recorded as it was hit — including the negative
   results. Five findings are already folded into §3 and §5 above (BestSource
@@ -1172,14 +1174,13 @@ against the several weeks M2 would have cost from a blank page.
   Three things it contributes to this plan, already folded into §5: the
   `deinterlaced_telecine` fourth category, the era-based triage prior, and the
   segment-map + 120fps approach to `mixed`.
-  **Its segment mapper has a real defect, and the lesson generalizes.** It
-  scrapes `idet`'s human-readable summary with `sed`/`cut`, and the field
-  extraction is shifted by one line throughout — the multi-frame detection
-  totals (idet's more reliable signal) are read out and then never used at
-  all, while several field-order values are sourced from the wrong summary
-  line. The main script parses the same output correctly, so the bug sits in
-  the newest and most load-bearing component and nothing caught it. **This is
-  the argument for §6a's "parse structured output, never scrape logs" rule**,
+  **Its segment mapper reads `idet`'s human-readable summary with `sed`/`cut`**,
+  and the field extraction sits one line off from the summary's layout: the
+  multi-frame detection totals (idet's more reliable signal) are read out and
+  not used, while several field-order values come from a different summary
+  line than the one intended. The main script parses the same output in
+  another way. **This is the argument for §6a's "parse structured output,
+  never scrape logs" rule**,
   and the reason §5's procedure uses `metadata=mode=print` for per-frame
   values rather than the summary block.
   Also note its `MATCHTRACKS` default **re-encodes audio** to stretch tracks
@@ -1188,7 +1189,7 @@ against the several weeks M2 would have cost from a blank page.
   original forum tutorial reported. Two independent people hitting it points
   at a real cause in segment-boundary or RFF handling. Find the cause; do not
   adopt the workaround (see §7, "never re-encode audio").
-  Performance warning: 3–4 hours per hour of video on mixed content, because
+  Performance note: 3–4 hours per hour of video on mixed content, because
   ffmpeg re-reads from the start of the file for every segment. Any
   reimplementation should cut segments in one pass.
 - **`Ichunjo/vardautomation`** (19★) and
@@ -1214,7 +1215,7 @@ against the several weeks M2 would have cost from a blank page.
   Telecined / Interlaced / Progressive and branches to fieldmatch+decimate or
   bwdif. Also uses a 2-minute sample review gate before committing to a full
   encode, which is a better M3 ergonomic than this plan's batch-then-QC.
-  Windows/PowerShell; the classification logic is the part worth reading.
+  Windows/PowerShell; its classification logic is the part that is relevant here.
 - **`misterbisson/media-ripper`** — `ripdvd.py` + `upscale.py`. Keeps the native
   rip as the master, writes the 1080p version beside it, mkvmerge carries audio,
   subs, chapters and track flags through unchanged. Covers stages 0–2 and 7.

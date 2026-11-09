@@ -41,7 +41,7 @@ Per-title commands (`demux`, `classify`, `filter`, `encode`, `mux`, `qc`) take `
 | Code | Meaning |
 |---|---|
 | 0 | Everything finished. |
-| 1 | An error: a tool failed, a file is missing, a check on the input failed. |
+| 1 | An error: a tool failed, a file is missing, a check on the input failed. The message is one line starting `error: `, never a traceback. |
 | 2 | **Needs a human.** The tool stopped on purpose and says why on stderr. |
 
 Exit 2 happens for:
@@ -53,6 +53,16 @@ Exit 2 happens for:
 
 When a command works on several titles, a failure in one does not stop the others. The exit code is
 the worst result: 1 if any title had an error, otherwise 2 if any needed a human.
+
+Every failure you can cause by a wrong input is an `error:` line and exit 1, not a traceback:
+
+- a `recipe.json` that fails its checks: `error: N validation error(s) in Recipe: <field>: <message>`;
+- a stage run before the one it needs: `error: <path>/recipe.json does not exist; run `dvdup
+  classify` first`;
+- a `--title` that the disc does not have: `error: title N is not in titles.json of disc <id>`;
+- a name with no usable character left (`label`, `import`), a title too short for `bench`
+  (`title too short`), and an unknown preset (`unknown x265 preset(s) ...`);
+- `lsdvd` or `mkvmerge -J` output that lacks a field `dvdup` needs.
 
 ## Resuming and `--force`
 
@@ -67,20 +77,21 @@ modification time and a SHA-256 of the first and last 4 MiB.
 
 | Stage | Skipped when |
 |---|---|
-| `ingest` | the disc is already in the work directory (it says so) |
+| `ingest` | the disc is already in the work directory: it is recognised from the disc's own IFO files before anything is copied, and it says so |
 | `probe` | `titles.json` exists |
 | `demux` | the disc's IFO files are unchanged and `source.mkv` exists |
 | `classify` | `source.mkv` is unchanged and `recipe.json` exists |
 | `filter` | `recipe.json` is unchanged and `script.vpy` exists |
-| `encode` | the recipe, the script and the settings (preset, pools, frame threads, threads) are unchanged, and `video.mkv` and `manifest.json` exist |
-| `mux` | the recipe, `video.mkv` and `manifest.json` are unchanged and the output exists |
+| `encode` | the generated script, minus its header, and the x265 settings (preset, pools, frame threads, threads, command lines) are unchanged, and `video.mkv` and `manifest.json` exist. A recipe edit that does not change the script or the settings (a track's language, name or default flag, `copy: false`, `output_name`) does not re-encode |
+| `mux` | the recipe, `source.mkv`, `video.mkv` and `manifest.json` are unchanged and the output exists |
 | `qc` | never: it always runs |
 
 `--force` (on `ingest`, `probe`, `demux`, `classify`, `filter`, `encode`, `mux` and `run`) ignores
 the stamps and redoes the stage. Three things are worth knowing:
 
-- Editing `recipe.json` by hand makes `filter`, `encode` and `mux` run again, as they should. It
-  does **not** make `classify` run again, because `classify` is stamped on the source, not the
+- Editing `recipe.json` by hand makes `filter` and `mux` run again, and `encode` too when the edit
+  reaches the video (crop, action, rates, `crf`, `depth`, `extra_args`, `preset`; see the table).
+  It does **not** make `classify` run again, because `classify` is stamped on the source, not the
   recipe.
 - `classify --force` may replace your edits. Before it writes a recipe that differs from the one on
   disk, it copies the old one to `recipe.json.bak-<timestamp>`. To keep a hand-edited recipe safe
@@ -103,6 +114,13 @@ Stage 0. Takes a disc into the work directory and prints its disc id. `SOURCE` i
 | `--force` | Ignore stamps and redo the stage. |
 | `--help` | Show help and exit. |
 
+**Re-ingesting a disc is quick.** After the size and mapfile checks, `ingest` reads the disc id
+from the image's own `VIDEO_TS` IFO files (they are never scrambled, so this needs no decryption)
+and, if that disc is already in the work directory, stops there: `disc <id> is already ingested;
+--force re-copies it`. The SHA-256, `dvdbackup` and the scrambled-sector scan do not run. A
+directory input is recognised the same way. An image whose `VIDEO_TS` cannot be read this way falls
+back to the full run, which makes the same check after `dvdbackup`.
+
 What it does, and what it refuses:
 
 1. **Device:** `ddrescue` in two passes into a new image and mapfile. The count of unrecovered bytes
@@ -111,8 +129,10 @@ What it does, and what it refuses:
    - It reads the volume size from the image's primary volume descriptor and compares it with the file size. A
      **short** image fails. A longer one passes only if every byte past the volume is zero (some
      drives report extra sectors and return zeros there); any non-zero byte past the volume fails.
-   - If a ddrescue mapfile named like the ISO with `.map` in place of `.iso` sits next to it, any
-     byte that was not rescued fails the stage.
+   - If a ddrescue mapfile sits next to it, any byte that was not rescued fails the stage
+     (`error: <mapfile>: N bytes were never rescued`). The mapfile is named like the ISO with `.map`
+     in place of `.iso`; for an ISO named `X.raw.iso`, the name `scripts/windows/rip_disc.ps1`
+     writes, `X.map`, is checked too.
    - `dvdbackup -M` decrypts the image into a `VIDEO_TS` folder, with the key cache if you gave
      one. libdvdcss's log is read: any `Error cracking` fails the stage, and `disc.json` records
      where the keys came from (`cache`, `cracked` or `unscrambled`).
@@ -120,7 +140,7 @@ What it does, and what it refuses:
    scrambled when it starts with a pack header, carries a video or audio stream id, and has
    non-zero scrambling bits. Any scrambled sector fails the stage, because `dvdbackup` can exit 0
    with scrambled output.
-4. The disc id is computed from the decrypted IFO files, and the `VIDEO_TS` folder lands in
+4. The disc id is computed from the IFO files, and the `VIDEO_TS` folder lands in
    `<work>/<disc-id>/VIDEO_TS/`. An ISO you give it stays where it is: only a ripped drive's image
    is moved into the work directory (as `disc.iso`).
 
@@ -177,7 +197,11 @@ scripts/dvdup.sh label <disc-id> --set 3 "Some Show - S01E03 - Episode Title"
 
 Names are cleaned to the characters `A-Z a-z 0-9 space . _ ' ( ) & , -`; anything else becomes a
 space, leading dashes and dots are dropped, and the name is cut to 200 characters. A name with
-nothing usable left is an error. If a title already has a `recipe.json`, its name is updated too.
+nothing usable left is an error. A name that another kept title of the disc already uses (compared
+without regard to upper or lower case, since both would be one file on Windows) is refused, with the
+other title's number: `title N: the name '...' is already used by title M of disc <id>; output
+names must differ`. Nothing is written when any name is refused. If a title already has a
+`recipe.json`, its name is updated too.
 
 ## `demux`
 
@@ -205,6 +229,7 @@ without re-encoding.
 - The track list comes from the demuxed file, not from `lsdvd`'s stream counts. A disc may expose
   one subtitle stream twice; both copies are kept.
 - It never seeks: the `dvdvideo` demuxer's seeking is imprecise.
+- A failed `ffmpeg` run, or a failed length check, leaves no `source.partial.mkv` behind.
 
 ## `classify`
 
@@ -267,10 +292,16 @@ stream in `video.mkv`. It writes `manifest.json` next to it.
 | `--force` | Ignore stamps and redo the stage. |
 | `--preset STR` | x265 preset for this run only; `recipe.json` is not edited. |
 | `--threads INT` | VapourSynth `core.num_threads` for this run. |
-| `--pools INT` | x265 `--pools` for this run. Default: the recipe's value, else the number of CPUs the container may use. |
+| `--pools INT` | x265 `--pools` for this run. Default: the recipe's value, else the number of CPUs the container may use (the CPU affinity count, or the CPU count where affinity is unavailable). |
 | `--frame-threads INT` | x265 `--frame-threads` for this run. |
 | `--dry-run` | Print the `vspipe`, `x265` and `mkvmerge` command lines and exit. |
 | `--help` | Show help and exit. |
+
+**Output and re-runs.** The encode writes `video.partial.hevc` and `video.partial.mkv` and renames
+them when it succeeds. If it fails, it deletes the partial files and any `video.hevc` and
+`video.mkv` from an earlier run, so a failed encode never leaves a video that `mux` could take.
+`manifest.json` records `video_sha256`, a hash of the script (without its header) and the x265
+settings; the stage re-runs only when that hash changes.
 
 **Presets.** The default is `medium`. A title gets another preset by editing `encode.preset` in its
 recipe, or for one run with `--preset`. A slower preset makes a smaller file at the same quality
@@ -283,7 +314,7 @@ The preset actually used is recorded in `manifest.json`.
 | Preset | Speed | A 136-minute feature (196,158 frames) |
 |---|---|---|
 | `slow` | 2.04 frames per second | about 27 hours |
-| `fast` | 6.8 to 23.7 frames per second, depending on the clip | about 4 to 5 hours at the 10 to 13 frames per second that most clips reached; 8 hours at the slowest |
+| `fast` | 6.8 to 23.7 frames per second, depending on the clip | about 4 to 5.5 hours at the 10 to 13 frames per second that most clips reached; 8 hours at the slowest |
 | `medium` | not yet measured | not yet measured |
 
 The last column is arithmetic: 196,158 frames (a 136-minute title measured in testing) divided by the
@@ -314,8 +345,15 @@ inside the MKV).
 | `--force` | Ignore stamps and redo the stage. |
 | `--help` | Show help and exit. |
 
+- **It refuses a stale video.** `mux` works out the hash of the script the recipe gives now and
+  compares it with `video_sha256` in `manifest.json`. If they differ, it stops: `error: title N:
+  video.mkv was encoded from another script or other x265 settings than recipe.json gives now; run
+  `dvdup filter` and `dvdup encode` again`. This holds even if `filter` was not run since the edit.
+  A `manifest.json` written by an older version has no hash, so `mux` refuses it until the title is
+  encoded again.
 - Exactly one audio track is flagged default; the flags come from the recipe, never from the
   demuxer.
+- The output file must stay inside the output directory, including the manifest copy.
 - The encoded video is shifted so that it starts when the source's first decoded frame did. Without
   this, the video can be a constant 67 to 106 ms early or late against the audio.
 - Each VobSub subtitle track gets the `size: 720x480` line that the demuxer leaves out, so players
@@ -361,7 +399,8 @@ order, `demux`, `classify`, `filter`, `encode`, `mux` and `qc`.
 - If any kept title has no name, it stops before touching any title, prints which ones, and exits
   2. Run `label`, then run again.
 - It processes every title it can. A title that needs a human, or fails, is recorded and the run
-  moves on to the next.
+  moves on to the next. That includes a title whose `recipe.json` is invalid or missing: it is
+  `failed` in the summary, with the message as its detail, and the other titles still run.
 - At the end it prints a summary table and exits 1 if any title failed, otherwise 2 if any title
   stopped, otherwise 0.
 

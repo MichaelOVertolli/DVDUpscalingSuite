@@ -108,19 +108,28 @@ If `interlaced_percent` is at most 1% **and** the interlaced segments add up to 
 the title has no combing, and `dvdup` does not need the field-matching pass. It then asks, in
 order:
 
-1. **Soft telecine?** If at least 30% of frames carry the repeat-field flag (`flag_rff_percent`),
-   the title is `soft_telecine`: `ignore_rff`, 23.976. No pass 2 is run.
-2. **Deinterlaced telecine?** Otherwise it runs a quick version of pass 2 with no field matching
-   and applies the duplicate test (below). A score of at least 0.30 is `deinterlaced_telecine`:
-   `decimate`, 23.976.
-3. **Otherwise `progressive`**: `none`, at the stream's rate. If at least 40% of frames repeat their
+1. **Soft telecine?** If at least 45% of frames carry the repeat-field flag (`flag_rff_percent`,
+   `rff_soft_min`), the title is `soft_telecine`: `ignore_rff`, 23.976. No pass 2 is run. (Pure
+   3:2 soft telecine flags 50% of frames.)
+2. **Partly soft telecine?** From 1% (`rff_partial_min`) up to, but not including, 45%, the title is
+   partly soft-telecined film and partly video. `ignore_rff` would stretch the video sections and
+   `none` would leave the film sections combed, so the title is `mixed`, `manual`, exit 2, with
+   `detected_pattern` `partial rff` and a `reason` that names version 2's per-range variable
+   frame rate. No pass 2 is run.
+3. **Deinterlaced telecine?** Otherwise it runs a quick version of pass 2 with no field matching
+   and applies the duplicate test (below). A score of at least 0.30 that also passes the phase
+   test is `deinterlaced_telecine`: `decimate`, 23.976. A score of at least 0.30 that fails the
+   phase test is `ambiguous`, `manual`, exit 2.
+4. **Otherwise `progressive`**: `none`, at the stream's rate. If at least 40% of frames repeat their
    predecessor, the reason names the doubled-rate shape.
 
 ### 4. The guards
 
-A title that did not exit early has combing. Two things make it `ambiguous` straight away: combing
-with no field order at all (`idet` found no top-field-first and no bottom-field-first frames), and
-`field_order_consistency` below 0.85, which means the field order flips. Both cases need a person.
+A title that did not exit early has combing. If `field_order_consistency` is below 0.85, the field
+order flips and the title is `ambiguous` straight away: it needs a person. (Combing with no field
+order at all cannot come from a real `idet` table, since the combed frames are by definition
+top-field-first or bottom-field-first; if the table says so, `classify` fails with an error about
+an inconsistent table rather than choosing a class.)
 
 ### 5. Pass 2: verify by attempting the fix
 
@@ -192,6 +201,31 @@ The title is cut into non-overlapping windows of 5 frames from frame 0 (full win
   near 50%.
 - A truly progressive title has few near-duplicates at all.
 
+**The phase test.** A score alone does not prove a 1-in-5 pattern: random near-duplicates (static
+shots, noisy compression) also put exactly one near-duplicate in many windows, and a density of
+about 9 to 36% reaches a score of 0.30 or more by chance. A real pattern puts its duplicates at one
+position in the cycle of five. `duplicate_phase_share` measures that: the title is cut into blocks
+of 100 frames (`phase_block_frames`, about 3.3 seconds, short enough to follow an edit that moves
+the phase); in each block the near-duplicates that sit on the block's most common position (frame
+number modulo 5) are counted; the share is that count over all near-duplicates in all blocks. A
+title that passes the score needs a share of at least 0.55 (`phase_share_min`). Otherwise it is
+`ambiguous`, `manual`, exit 2, and the `reason` gives both numbers. If the evidence has no phase
+share (a recipe from before this version), the phase test is skipped.
+
+Calibration, on the captured fixtures and on constructed series (every value is still unverified
+on a wider corpus):
+
+- `deinterlaced_telecine-a` is the only fixture that reaches the phase test: score 0.607, phase
+  share 0.861, which clears 0.55 by 0.311.
+- A constructed aperiodic series at 20% near-duplicate density (18,000 frames) scores 0.42, which
+  passes the score, and has a phase share of 0.313: 0.237 below the cut-off, so `ambiguous`. Across
+  20 seeds per density, the worst share among series that pass the score was 0.386 at 9% density
+  (0.164 below), and 0.318 at 20%.
+- A true 1-in-5 series whose phase moves every 60 frames scores 0.75 and has a share of 0.694
+  in the test (0.675 in calibration, 0.125 above), and decimates.
+- The other fixtures never reach the phase test: `progressive-a` scores 0.013, and the combed
+  fixtures take the field-matching route.
+
 ## How to read `evidence`
 
 `cadence.evidence` in the recipe holds every number the decision used, so you can check it. Fields
@@ -209,9 +243,10 @@ pass 2 ran without field matching).
 | `residual_segments` | Pass 2: stretches where combing survived. On a `mixed` title, this is where the video is. |
 | `combed_run_length_histogram` | Pass 2: run length of consecutive combed frames, mapped to how often it occurs. Isolated single frames suggest field-matching misses; runs of several suggest real video-made content. |
 | `duplicate_period_score` | The share of 5-frame windows holding exactly one near-duplicate. |
+| `duplicate_phase_share` | The phase test: the share of near-duplicates that sit on one position modulo 5 within 100-frame blocks. `null` when there are no near-duplicates. |
 | `near_duplicate_percent` | The share of all frames that are near-duplicates. |
 | `video_sourced_percent` | Frames inside `residual_segments`, as a share of all frames. |
-| `detected_pattern` | A short label for what was found: `rff 3:2 (soft)`, `3:2`, `60i`, `1-in-5 duplicates`, `1-in-2 repeats (doubled rate)`, `film + video segments`, `none`; null for `ambiguous`. |
+| `detected_pattern` | A short label for what was found: `rff 3:2 (soft)`, `partial rff`, `3:2`, `60i`, `1-in-5 duplicates`, `1-in-2 repeats (doubled rate)`, `film + video segments`, `none`; null for `ambiguous`. |
 | `thresholds_version` | Which set of numbers produced this recipe. |
 
 `cadence.reason` is one sentence saying which rule fired, with the numbers. Read it first.
@@ -227,7 +262,7 @@ change a value, the recipe's `thresholds_version` should change with it.
 
 The fixtures are named by class: `soft_telecine-a`, `hard_telecine-a`, `hard_telecine-b`,
 `deinterlaced_telecine-a`, `progressive-a`, `interlaced-a`, `mixed-a`. The current version string
-is `2026-11-06.u2`.
+is `2026-11-09.u6`.
 
 ### Stage 4: the early exits
 
@@ -235,16 +270,18 @@ is `2026-11-06.u2`.
 |---|---|---|---|
 | `early_exit_interlaced_max` | 1.0 % | `interlaced_percent` at or below this: no combing | From the original design. The early-exit fixtures measure 0.03% (`soft_telecine-a`) and 0.5% (`progressive-a`). |
 | `early_exit_interlaced_segment_s_max` | 5.0 s | Total seconds of interlaced segments an early-exit title may carry | **An allowance added during implementation.** The design said none. See below. |
-| `soft_telecine_rff_min` | 30 % | `flag_rff_percent` at or above this: soft telecine | From the design. `soft_telecine-a` measures 50.0%. |
+| `rff_soft_min` | 45 % | `flag_rff_percent` at or above this: soft telecine | Replaces the design's 30%, which let a partly soft-telecined title through as soft. `soft_telecine-a` measures 49.999%. |
+| `rff_partial_min` | 1 % | `flag_rff_percent` from this up to `rff_soft_min`: `mixed`, `manual` | Added with the 45% change. Every non-soft fixture measures 0. |
 | `near_dup_ratio` | 0.3 | The near-duplicate rule (above) | Fitted on two fixtures; equal to the fixtures' summaries. |
 | `duplicate_period_min` | 0.30 | `duplicate_period_score` at or above this: deinterlaced telecine | Fitted on two fixtures: `deinterlaced_telecine-a` scores 0.607 and `progressive-a` 0.013. Replaces the design's 0.8. |
+| `phase_block_frames`, `phase_share_min` | 100 frames, 0.55 | The phase test (above): a title that passes the duplicate score needs this share of near-duplicates on one phase per block | Calibrated on one fixture and constructed series: see the phase test. |
 | `doubled_rate_min` | 40 % | `near_duplicate_percent` at or above this: the reason names the doubled-rate shape | Wording only; it never changes the kind. `progressive-a` measures 50.0%. |
 
 ### Stage 4: the guards and pass 2
 
 | Value | Setting | What it does | Status |
 |---|---|---|---|
-| `field_order_consistency_min` | 0.85 | Below this: `ambiguous` | From the design. The fixtures that reach it measure 0.9998 to 1.0. |
+| `field_order_consistency_min` | 0.85 | Below this: `ambiguous` | From the design. The fixtures that reach it measure 0.9993 to 1.0. |
 | `hard_telecine_residual_max` | 1.0 % | At or below this, field matching fixed the title | From the design. `hard_telecine-a` measures 0.000%, `hard_telecine-b` 0.144%. |
 | `residual_segment_s_ignore` | 10.0 s | Seconds of residual segments a title may carry and still be `hard_telecine` | **An allowance added during implementation.** The design said none. See below. |
 | `hard_telecine_repeated_min`, `hard_telecine_repeated_max` | 12 %, 30 % | The `repeated_percent` band for 3:2 | From the design. The two hard-telecine fixtures measure 23.1% and 23.0%. |

@@ -39,8 +39,52 @@ run end to end on a full real disc; see "Known limitations".
   `scripts/capture_analysis.py check` for checking them.
 - Documentation: README, install, usage, recipe, cadence, QC, reproducibility, security,
   development, troubleshooting, and the annotated design sketch.
-- A test suite of 342 tests (23 integration), run on Linux, and `scripts/check_links.py` for the
+- A test suite of 395 tests (23 integration), run on Linux, and `scripts/check_links.py` for the
   documentation's links.
+
+### Changed (review fixes, before release)
+
+These came from the pre-release review.
+
+- **Classifier.**
+  - A title with 1% to 45% of its frames flagged repeat-first-field (partly soft-telecined) is now
+    `mixed`, `manual`, exit 2. Soft telecine now needs 45% (it was 30%); pure 3:2 flags 50%.
+  - `deinterlaced_telecine` now needs a second test beside the duplicate-period score: at least 55%
+    of the near-duplicates must sit on one position modulo 5 within 100-frame blocks
+    (`duplicate_phase_share`, a new `cadence.evidence` field). A title that passes the score but
+    not the phase test is `ambiguous`, `manual`, exit 2, so random near-duplicates no longer cost a
+    frame in five. `thresholds_version` is `2026-11-09.u6`.
+  - The "combing with no field order" row is gone from the decision: no real `idet` table can
+    produce it.
+- **Recipe checks.**
+  - `plan.output_fps` must fit `plan.action` and the stream rate (`none`, `ignore_rff`,
+    `decimate`, `bob`, and NTSC `ivtc` and `hybrid` at `24000/1001`). A wrong rate is refused when
+    the recipe is read, not at the mux after the encode.
+  - `plan.sharpen` (not zero) and `plan.letterbox_crop` (true) are refused; both are for version 2.
+  - `label` refuses a name that another kept title of the disc already uses.
+- **Errors.** Expected failures (an invalid or missing `recipe.json`, an unknown `--title`, an
+  unusable name, a short `bench` title or an unknown preset, malformed `lsdvd` or `mkvmerge -J`
+  output) print one `error:` line and exit 1, without a traceback. In `run`, one such title is
+  `failed` in the summary and the others still run.
+- **Encode and mux.**
+  - `encode` re-runs only when the script or the x265 settings change: a new track name, language,
+    `copy: false` or output name no longer re-encodes.
+  - `manifest.json` records `video_sha256`, and `mux` refuses a `video.mkv` that came from another
+    script or other x265 settings.
+  - A failed encode deletes its partial files and the previous `video.hevc` and `video.mkv`.
+  - `mux` re-runs when `source.mkv` changes, and checks that the manifest copy stays inside `out/`;
+    a failed `demux` leaves no `source.partial.mkv`.
+- **Ingest.**
+  - The ddrescue mapfile that `rip_disc.ps1` writes for `X.raw.iso`, `X.map`, is now checked.
+  - A disc that is already ingested is recognised from the image's own IFO files before the
+    SHA-256, `dvdbackup` and the scrambled-sector scan, so it returns at once.
+- **Portability.** The default `--pools` falls back to the CPU count where CPU affinity is
+  unavailable. The test suite stays Linux-only.
+- **Documentation.** The README, `cadence.md`, `recipe.md`, `usage.md`, `qc.md`,
+  `troubleshooting.md` and `install.md` follow the changes above, and a few corrections from the
+  documentation review were made. The README now says the tool *aims to* output every frame at the
+  rate it was shot at, and `design.md` section 8 is marked as a record of decisions made when the
+  sketch was written.
 
 ### Known limitations
 

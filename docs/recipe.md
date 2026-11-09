@@ -126,7 +126,16 @@ The checks run when the recipe is read, so a mistake fails early:
 - `plan.target` is worked out from the source size, the crop and the pixel aspect ratio (4:3 gives
   1440×1080, 16:9 gives 1920×1080). Leave it out, or make it match.
 - `plan.cleanup` must be empty. The cleanup filters belong to a later version.
+- `plan.sharpen` must be `0` and `plan.letterbox_crop` must be `false`: nothing reads either in
+  this version, so a value that would do nothing is refused, with a message naming version 2. To
+  remove letterbox bars, set `plan.crop` by hand.
 - `plan.action` of `segmented` is rejected for the same reason.
+- `plan.output_fps` must fit `plan.action` and the stream rate (`source.stream_fps`). The rule is
+  in [the table below](#planaction). An output rate that does not fit is refused when the recipe
+  is read, instead of failing at the mux after hours of encoding. The message names the action, the
+  stream and the reason, and gives the rate to use: for example, `plan.output_fps 30000/1001 does
+  not fit plan.action 'bob' on a 30000/1001 stream: bob doubles the rate (one frame per field); use
+  60000/1001`.
 - An action that runs QTempGaussMC (`ivtc`, `bob` or `hybrid`) needs `cadence.field_order` to be
   `tff` or `bff`. `progressive` is refused: QTempGaussMC cannot work on a clip tagged progressive.
 - `plan.deinterlace` takes only the known QTempGaussMC stages and settings; the output rate is not
@@ -156,12 +165,18 @@ you change the action, also check the fields that go with it:
 
 | `plan.action` | `plan.output_fps` | `plan.rff` | `cadence.field_order` |
 |---|---|---|---|
-| `none` | the stream rate (`30000/1001`) | `true` | any |
-| `ignore_rff` | `24000/1001` | `false` | any |
-| `ivtc` | `24000/1001` | `true` | `tff` or `bff` (the title's real field order) |
-| `decimate` | `24000/1001` | `true` | any |
-| `bob` | `60000/1001` | `true` | `tff` or `bff` |
-| `hybrid` | `24000/1001` | `true` | `tff` or `bff` |
+| `none` | the stream rate (`30000/1001` on NTSC) | `true` | any |
+| `ignore_rff` | `24000/1001` on an NTSC stream (`30000/1001`); the stream rate otherwise | `false` | any |
+| `ivtc` | `24000/1001` on NTSC; on PAL (2:2, no decimation) the stream rate, `25/1`, which is not checked | `true` | `tff` or `bff` (the title's real field order) |
+| `decimate` | four fifths of the stream rate (`24000/1001` on NTSC) | `true` | any |
+| `bob` | twice the stream rate (`60000/1001` on NTSC) | `true` | `tff` or `bff` |
+| `hybrid` | `24000/1001` on NTSC; on PAL the rate is not checked | `true` | `tff` or `bff` |
+| `manual` | any (not checked) | any | any |
+
+The old rule let an NTSC `ivtc` or `hybrid` recipe keep the stream rate `30000/1001`. That is now
+refused: IVTC recovers the film frames at `24000/1001`, and the stream rate would keep the
+repeated fields. The stream rate comes from `source.stream_fps`, which `classify` measures from
+`source.mkv`; "NTSC" here means a `30000/1001` stream.
 
 `plan.output_fps` is what the encoder and the file's frame durations use, and it decides whether
 the 1-in-5 decimation step runs, so it must agree with the action. `plan.rff` says whether the
@@ -179,7 +194,14 @@ last to the x265 command. The thread fields are per machine, and do not change t
 ### After you edit
 
 Run the stages that follow, in order: `filter`, `encode`, `mux`, `qc`. Each notices that the recipe
-changed and redoes its work. `classify` does not, because it is stamped on the source rather than
+changed and redoes its work, except that `encode` redoes its work only when the recipe change
+reaches the video: it re-runs when the generated `script.vpy` changes (crop, action, output rate
+and the other fields that go into the script) or when the x265 settings change (`encode.crf`,
+`depth`, `extra_args`, `preset`, and so on). A change to a track's language, name or default flag,
+to `copy: false`, or to `output_name` does not re-encode; `mux` runs again and picks the change
+up. `mux` also refuses a `video.mkv` that was encoded from another script or other x265 settings
+than the recipe gives now (the message says to run `dvdup filter` and `dvdup encode` again), so a
+stale video cannot be paired with a new recipe. `classify` does not, because it is stamped on the source rather than
 the recipe, and with `override: true` it would not touch the recipe anyway.
 
 If you only change a title's name, use `dvdup label` instead. It updates both `titles.json` and

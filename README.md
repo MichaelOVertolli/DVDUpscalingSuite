@@ -1,8 +1,8 @@
 # dvdup
 
 `dvdup` turns a DVD you own into a 1080p MKV, without AI. It works out how each title was
-made (film, video, or a mix), undoes the telecine or deinterlaces it correctly, scales it to 1080p,
-and encodes it with x265. Audio, subtitles and chapters are carried over unchanged.
+made (film, video, or a mix), undoes the telecine (soft or hard) or deinterlaces it as well as it
+can, scales it to 1080p, and encodes it with x265. Audio, subtitles and chapters are carried over unchanged.
 
 It is a Python command-line tool that runs inside a pinned Docker image with no network access.
 
@@ -15,8 +15,10 @@ meant to be blended. Run nothing and it stutters. Video shot at 59.94 fields per
 opposite treatment.
 
 `dvdup` measures each title first, writes the decision to a file you can read and edit
-(`recipe.json`, with the evidence for it), and only then filters and encodes. The rule it follows
-is that every frame leaves at the rate it was shot at. When it is not sure, it stops and asks.
+(`recipe.json`, with the evidence for it), and only then filters and encodes. The rule it aims to
+follow is that every frame leaves at the rate it was shot at (see [Maturity and
+validation](#maturity-and-validation) for how far that is shown). When it is not sure, it stops
+and asks.
 [docs/cadence.md](docs/cadence.md) explains the vocabulary (telecine, IVTC, combing, 60i) from
 scratch.
 
@@ -35,7 +37,8 @@ The source assumption is a Region 1 NTSC disc (720×480, 4:3 or 16:9 anamorphic)
 
 `dvdup` is for discs you own. In Canada, the Copyright Act's anti-circumvention provisions (s.
 41.1) apply, and the personal format-shifting exception (s. 29.22) explicitly does not cover copies
-made by circumventing a technological protection measure. Most commercial DVDs use such a measure
+made by circumventing a technological protection measure. Owning the disc does not by itself make
+decrypting it lawful in Canada. Most commercial DVDs use such a measure
 (CSS), and `dvdup`'s ingest stage decrypts with libdvdcss. This is not legal advice. The law
 differs by country and changes; check what applies to you before you copy a disc.
 
@@ -60,6 +63,9 @@ an ISO under `./work`, for example `./work/isos/disc.iso`:
 # 1. Ingest and probe. This stops (exit 2) because the titles have no names yet,
 #    and prints the disc id (16 hex digits).
 scripts/dvdup.sh run /work/isos/disc.iso
+
+# To ingest without going further, `scripts/dvdup.sh ingest /work/isos/disc.iso` also prints
+# the disc id. Making an ISO is covered in docs/install.md#windows-making-an-iso.
 
 # 2. Name the titles; the names become the output file names.
 scripts/dvdup.sh label <disc-id>

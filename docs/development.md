@@ -56,13 +56,14 @@ uv run pytest -q -m integration                               # only the real-to
 ```
 
 A fresh clone has no `tests/fixtures/_private/` (it is gitignored), so deselect `private_fixtures`
-there. In the maintainer's sandbox the full suite had 342 tests, and the subset without
-`integration` and `private_fixtures` had 314.
+there. In the maintainer's sandbox the full suite had 395 tests, and the subset without
+`integration` and `private_fixtures` had 366.
 
 **The suite runs on Linux only at present**: the sandbox or the runtime image. A Windows host
-cannot run it. `encode.py` calls `os.sched_getaffinity`, which Linux provides and Windows does
-not, and several tests use symbolic links, POSIX paths and shell-script stubs. Run the tests in the
-container or the sandbox.
+cannot run it. `encode.py` falls back to the CPU count where `os.sched_getaffinity` is missing, so
+the program itself does not depend on Linux for that; the suite stays Linux-only, because several
+tests use symbolic links, POSIX paths and shell-script stubs, and the tools they run against are
+installed only in the sandbox and the runtime image. Run the tests in the container or the sandbox.
 
 What the tests use:
 

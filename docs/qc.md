@@ -1,5 +1,7 @@
 # Quality checks (stage 8)
 
+The terms used here (telecine, IVTC, combing, 60i) are explained in [cadence.md](cadence.md).
+
 An automated pipeline can fail without any sign: a wrong cadence still produces a file that plays.
 `dvdup qc` is the stage that looks for that. It runs on the finished file in `out/` and on the
 title's `source.mkv`, runs the checks below, writes `titles/<n>/qc/report.json` and three contact
@@ -58,7 +60,7 @@ can be wrong for a 59.94 fps file) against the count worked out from the cadence
 | `ignore_rff` | the source's coded frames (`source.frames_coded`) |
 | `bob` | twice the frames of the repeat-flag-applied source (`2 × source.frames_rff`) |
 | `decimate`, and `ivtc` or `hybrid` when the output rate is below the stream rate | the repeat-flag-applied source's frames, minus one in every full group of five |
-| anything else (`none`) | the repeat-flag-applied source's frames (`source.frames_rff`) |
+| anything else (`none`, and `ivtc` or `hybrid` at the stream rate, which only a PAL title can have: an NTSC recipe is refused, see [recipe.md](recipe.md#planaction)) | the repeat-flag-applied source's frames (`source.frames_rff`) |
 
 It fails if the numbers differ at all. A recipe from an older `classify` that has no
 `source.frames_*` makes `qc` stop with an error telling you to run `classify` again.

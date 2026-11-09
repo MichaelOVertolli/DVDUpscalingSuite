@@ -1,5 +1,7 @@
 # What "reproducible" means here
 
+The terms used here (telecine, IVTC, combing, 60i) are explained in [cadence.md](cadence.md).
+
 A byte-identical output file is not a realistic goal, and chasing one wastes effort. x265's output
 depends on its thread configuration, and on which CPU instructions the machine has. `dvdup`
 tunes thread counts per machine, so two correct encodes of the same title can differ in their bytes.

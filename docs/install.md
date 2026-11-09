@@ -158,6 +158,8 @@ rip first. The pipeline's classifier makes the real decision later.
 .\scripts\windows\rip_disc.ps1 -Drive F: -Root D:\ISOs -Category "TV shows" -Name "Some Show S1D2"
 ```
 
+`-Category` is required and accepts only `Movies` or `TV shows` (any other value is refused).
+
 **Keep the disc in the drive, and the drive connected, from start to finish.** The drive stays
 authenticated only until the media changes. If the disc is ejected, or a USB drive is unplugged,
 between the key step and the imaging, the scrambled sectors stop reading.
@@ -225,6 +227,9 @@ export MSYS_NO_PATHCONV=1   # Git Bash only: stops it rewriting /work/... into a
 scripts/dvdup.sh ingest /work/isos/<stem>.raw.iso \
     --css-keys /work/isos/<stem>.dvdcss/<LABEL>-<serial>-0000000000
 ```
+
+If you also copy `<stem>.map` next to the `.raw.iso`, `ingest` checks it and fails if any byte was
+never rescued.
 
 The container decrypts the image with the copied keys, checks that no VOB sector is still
 scrambled, and prints the disc id. `disc.json` records where the keys came from (`cache`,

@@ -42,8 +42,15 @@ the drive (`--css-keys`), or another source for the disc.
 Used discs often have them. `ddrescue` keeps a mapfile and makes several passes. The number of bytes
 it could not recover is recorded in `disc.json`. A 4 KB hole becomes one glitched frame that you
 will spend an hour finding later if nothing logged it. If an ISO has a mapfile next to it, `ingest`
-reads the mapfile and fails if any byte was never rescued. The mapfile it looks for is named like
-the ISO with `.map` in place of `.iso`.
+reads the mapfile and fails with `error: <mapfile>: N bytes were never rescued`. The mapfile it
+looks for is named like the ISO with `.map` in place of `.iso`; for an ISO named `X.raw.iso`, which
+is what `rip_disc.ps1` writes, it also looks for `X.map`.
+
+### Ingest: "disc ... is already ingested"
+
+`ingest` found this disc's id in the work directory and stopped before copying anything. That is
+the normal answer when you run it again on a disc you have already done. To copy it again, pass
+`--force`.
 
 ### Ingest: the ISO disappeared
 
@@ -174,10 +181,24 @@ match, then run `filter`, `encode`, `mux` and `qc`. The steps, with an example, 
 [cadence.md](cadence.md#the-manual-routes). A title that stops as `ambiguous` is handled the same
 way once you know what it is.
 
+### Classify says `mixed` with "repeat_pict" in the reason
+
+The reason reads `Mixed: N% of coded frames carry repeat_pict (between 1% and 45%): partly
+soft-telecined film, partly video`. A pure soft-telecined film flags about 50% of its frames. A
+title with some flagged frames but far fewer is part film and part video made differently, so
+ignoring the flags would stretch the video sections and keeping them would comb the film sections.
+It stops with exit 2 and `plan.action: manual`. Watch the title, then set the action by hand with
+`cadence.override: true` ([recipe.md](recipe.md#overriding-the-classifier)); version 2's per-range
+frame rates are the intended route.
+
 ### Classify says `ambiguous`
 
-The measurements contradict each other, or the field order flips, or there is combing with no
-detectable order, or the figures fit no class. Read `cadence.reason` and `cadence.evidence` in
+The measurements contradict each other, or the field order flips, or the figures fit no class. One
+case is new: the reason says that a share of 5-frame windows hold exactly one near-duplicate, but
+the near-duplicates do not keep one phase. The title scored like a one-in-five pattern, but its
+duplicates do not sit at a steady position in the cycle, so it is more likely noisy or still
+29.97p content than a deinterlaced telecine; decimating would drop real frames. See
+[the duplicate test and its phase test](cadence.md#the-duplicate-test). Read `cadence.reason` and `cadence.evidence` in
 `recipe.json`. If you can tell what the title is by watching it, set the action by hand with
 `override: true`. Resist the urge to loosen the thresholds to make it go away: a classifier that
 confidently mislabels is worse than one that stops. A grainy film pushes `idet` toward combing
@@ -216,8 +237,11 @@ The recipe is `manual` (an `ambiguous` or `mixed` title). Set the action
 ### Filter or classify refuses a recipe
 
 The recipe is checked when it is read, and the message names the field: an odd crop, a non-empty
-`cleanup`, `segmented`, `field_order: progressive` with an action that deinterlaces, an unknown
-QTempGaussMC setting, or `ocr: true`. See [recipe.md](recipe.md#rules-the-recipe-must-follow).
+`cleanup`, `segmented`, a non-zero `sharpen` or `letterbox_crop: true` (both reserved for version
+2), `field_order: progressive` with an action that deinterlaces, an unknown QTempGaussMC setting,
+`ocr: true`, or a `plan.output_fps` that does not fit the action (for example `bob` at
+`30000/1001`, or `ivtc` at `30000/1001` on an NTSC stream). The error is one line starting
+`error: `, with the field name and, for the rate, the value to use. See [recipe.md](recipe.md#rules-the-recipe-must-follow).
 
 ### The credit crawl judders
 
@@ -317,6 +341,21 @@ player needs it is not known; the fix does no harm.
 Exactly one audio track is flagged default, and which one comes from the recipe's `tracks.audio`
 (the first track, unless you change it). The demuxer's own flags are not trusted: some titles have a
 default audio track and some none. Set `default: true` on the track you want, and on no other.
+
+### Mux says "video.mkv was encoded from another script or other x265 settings"
+
+The full message is `title N: video.mkv was encoded from another script or other x265 settings
+than recipe.json gives now; run `dvdup filter` and `dvdup encode` again`. You edited the recipe
+(crop, action, rates, `crf` and the like) after the encode, or the encode is from an older version
+that did not record `video_sha256` in `manifest.json`. Run `filter` and `encode`, then `mux`.
+Editing only a track's language, name or default flag, `copy: false` or `output_name` does not
+cause this: those need only `mux`.
+
+### Label refuses a name
+
+`title N: the name '...' is already used by title M of disc <id>; output names must differ`. Two
+kept titles of one disc would write the same output file (upper and lower case count as the same on
+Windows). Give one of them another name.
 
 ### Mux fails with a duration or start-offset error
 
