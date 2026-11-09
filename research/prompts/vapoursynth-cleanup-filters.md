@@ -1,0 +1,42 @@
+# Research prompt: cleanup filters for DVD-class MPEG-2 sources in vs-jetpack 2.2.6, their plugins on PyPI, and the nnedi3 scaler
+
+## Background
+
+I am building a non-AI DVD → 1080p restoration pipeline (Python CLI in a pinned Ubuntu 26.04 container). The VapourSynth stack is installed from hash-pinned PyPI manylinux wheels only (no source builds): `vapoursynth==82`, `vsjetpack==2.2.6`, `vapoursynth-vivtc==2.0`, `vapoursynth-znedi3==3.3`, `vapoursynth-zsmooth==0.20.0`, `vapoursynth-mvtools==29`, `vapoursynth-mvutensils==9`, `vapoursynth-bestsource==23`, `vapoursynth-resize2==0.5.1`, `vs-placebo==2.0.4`, plus vsjetpack's base dependencies (`vapoursynth-akarin`, `vapoursynth-vszip`, `jetpytools`, `numpy`, `psutil`). Everything runs on the CPU; the filtered stream is hashed, so every filter must be **deterministic across runs and thread counts**.
+
+After the cadence step (IVTC or deinterlace) the pipeline crops, converts to 16-bit, applies optional **cleanup** filters from a recipe (`plan.cleanup: [{name, params}, ...]`, applied in order), resizes to 1440×1080 or 1920×1080, dithers to 10-bit, and encodes. The sources are standard-definition MPEG-2 at 4–9 Mb/s; the artifacts I care about are MPEG-2 blocking on low-bitrate TV discs (seen as "soft, almost pixelated" after a 2.25× upscale), ringing/halos around edges (from the disc's own sharpening), chroma noise and bleed on analog-sourced material, and dot crawl / rainbowing on composite-era video. Light sharpening after upscaling is a candidate too, with the caveat that anything strong amplifies MPEG-2 ringing.
+
+**Already verified in the installed stack (graph built on a blank 720×480 YUV420P16 clip; you may rely on these):**
+- Build and run: `vsdehalo.dehalo_alpha(clip, ...)`, `vsrgtools.unsharpen(clip, strength=1.0, ...)`, `vsrgtools.contrasharpening(flt, src, ...)`, `vsdenoise.ccd(...)` (deprecated with a message to use `zsmooth.CCD` directly, "which supports YUV inputs as of 0.19.0"), `vsaa.NNEDI3(gpu=False).scale(clip, 1440, 1080)` (returns 1440×1080) and `.supersample(clip, 2)` (1440×960).
+- Fail for a missing plugin: `vsdehalo.fine_dehalo`, `hq_dering`, `smooth_dering`, `edge_cleaner` (need a plugin in namespace `edgemasks`); `vsdenoise.deblock_qed` (needs namespace `deblock`); `vsdenoise.mpeg2stinx` (needs namespace `bwdif`); `vsrgtools.fine_sharp` (needs the Python package `scipy`).
+- `vsjetpack` 2.2.6 has no `vsdeblock` module; `deblock_qed` and `mpeg2stinx` live in `vsdenoise`.
+
+## Constraints
+
+- Primary sources only: the vs-jetpack documentation site and docstrings, the VapourSynth documentation, each plugin's own README/documentation, PyPI project pages. Do **not** reproduce or paraphrase code from third-party *applications* that use these libraries (forum scripts, other people's encoding pipelines); library docstrings and documentation may be quoted.
+- Give exact names (function, keyword, enum member, default value) and cite where each came from. Where the documentation and the installed signatures I quote above disagree, say so; the installed package wins.
+- Prefer deterministic CPU implementations. Flag anything GPU-backed, randomized, or dependent on the thread count.
+- Name no commercial disc titles.
+
+## Research questions
+
+1. **PyPI availability of the missing plugins.** Which PyPI distributions provide the VapourSynth plugin namespaces `edgemasks`, `deblock` and `bwdif` as manylinux x86_64 wheels compatible with VapourSynth R82 and Python 3.12 (exact distribution names and current versions)? Are they the ones vsjetpack's own optional extras pin? If one has no wheel, say so.
+2. **Deringing.** For `vsdehalo.hq_dering` / `smooth_dering` (which differ how?), what do `mrad`, `msmooth`, `minp`, `mthr`, `contra`, `drrep`, `dark_thr`, `bright_thr`, `elast`, `planes` do, and what are sensible starting values for SD MPEG-2 with mild edge ringing? Which plugins does each need beyond `edgemasks`? If `edgemasks` cannot be installed, is there an in-stack alternative (e.g. an `EdgeDetect` from `vsmasktools` that uses only `std`/`akarin`), and how is it passed?
+3. **Dehalo.** For `vsdehalo.dehalo_alpha`: the meaning and DVD-appropriate ranges of `blur`, `lowsens`, `highsens`, `ss`, `darkstr`, `brightstr`; whether it is deterministic; typical artifacts when overdone.
+4. **Deblocking MPEG-2.** For `vsdenoise.deblock_qed`: the meaning of `quant`, `alpha`, `beta`, `chroma_mode`, `interlaced`, and starting values for 4–6 Mb/s MPEG-2 at 720×480 applied **after** IVTC/deinterlace on progressive frames. Is the 8×8 block grid assumption still valid after field matching (the matched frame is assembled from two fields; are the block boundaries where the deblocker expects)? Is deblocking better applied before or after the cadence step, and if before, how does one deblock an interlaced MPEG-2 frame correctly in vs-jetpack terms? Any other in-stack or pip-installable deterministic MPEG-2 deblocker worth considering?
+5. **Chroma.** For `zsmooth.CCD` (0.20): signature, the meaning of its threshold and temporal parameters, and starting values for DVD chroma noise. Separately: is there a vendor function in vs-jetpack for **chroma shift/bleed correction** (half-pixel chroma misalignment common on DVDs), and what is its name and signature?
+6. **Dot crawl / rainbow removal.** Is there any deterministic, pip-installable VapourSynth plugin or vs-jetpack function for dot-crawl and cross-colour (rainbow) removal on composite-sourced material (historically `Checkmate`, `TComb`, `DeRainbow`-class filters)? Exact names, PyPI availability, and whether they are maintained.
+7. **Sharpening after upscale.** For `vsrgtools.unsharpen` (`strength`, `blur`) and `vsrgtools.contrasharpening` (what the `flt`/`src` pair means; can it be used without a denoised reference?): starting values that stay below the "amplifies MPEG-2 ringing" line on 1080p output from SD. Is `fine_sharp` worth a `scipy` dependency, or not?
+8. **Order of operations.** Given the chain *cadence → crop → 16-bit → cleanup → resize → dither*, what is the recommended order among deblock, dering, dehalo, chroma denoise and sharpen, and which of them should run **after** the resize instead (sharpening is the obvious candidate)? Any documented interactions (e.g. dering after deblock; dehalo before resize)?
+9. **Determinism.** For each function in Q2–Q7: does it (or a plugin it calls: `zsmooth`, `akarin`, `vszip`, `edgemasks`, `deblock`) produce bit-identical output across runs and across `core.num_threads` values? Any randomized or GPU paths to avoid (and how to pin them off)? Is `placebo.Deband` (vs-placebo, Vulkan) deterministic across machines, or should a `deband` step be excluded from a hashed pipeline?
+10. **nnedi3 as a resizer.** For `vsaa.NNEDI3` in vs-jetpack 2.2.6: the meaning of `nsize`, `nns`, `qual`, `etype`, `pscrn` for *scaling* (as opposed to deinterlacing), the role of `scaler`, `transpose_first` and `noshift` in `.scale()`, how `.scale(clip, w, h)` reaches a non-power-of-two target (how many doublings, then which kernel), how it treats 4:2:0 chroma and the chroma location, and whether the output has the half-pixel shift that raw nnedi3 doubling introduces or corrects it. Recommended settings for SD live action (not line art) upscaled to 1080 lines, and its cost relative to Spline36.
+11. **Frame-property requirements.** Which frame props (`_Matrix`, `_Transfer`, `_Primaries`, `_ChromaLocation`, `_ColorRange`/`_Range`, `_FieldBased`) do the vs-jetpack functions above read, and which raise if a prop is missing or "unspecified"? (The pipeline will set them explicitly before the cleanup block; I want to know which ones matter.)
+
+## Desired output
+
+`research/results/vapoursynth-cleanup-filters_results.md` with:
+
+- A table for Q1: namespace → PyPI distribution, version, wheel availability (manylinux x86_64, cp312 or abi3), source link.
+- For each filter in Q2–Q7 and Q10: a table of parameters (name, type, default from the installed signature, meaning, suggested DVD starting value or range) with the documentation line each came from; a line stating the plugins it calls; a determinism verdict (Q9).
+- Plain answers for Q4's grid question, Q8 and Q11, each marked **verified in docs**, **reported behaviour** or **inferred**, with citations.
+- A short list of anything the documentation leaves unspecified that the pipeline should verify by running the installed package (e.g. hashing the output at two thread counts).
