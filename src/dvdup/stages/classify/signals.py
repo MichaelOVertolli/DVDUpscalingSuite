@@ -1,6 +1,6 @@
 """The ffprobe prior (evidence only): interlaced_frame, top_field_first and repeat_pict per coded
-frame -> flags.json (the fixture format). repeat_pict on >= 30% of progressive-content frames is
-the soft-telecine tell."""
+frame -> flags.json (the fixture format). repeat_pict on >= 45% of progressive-content frames is
+the soft-telecine tell (rff_soft_min); 1-45% is a partly soft-telecined title (D22)."""
 
 from __future__ import annotations
 

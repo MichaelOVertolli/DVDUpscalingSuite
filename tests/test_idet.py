@@ -12,7 +12,7 @@ from dvdup.stages.classify.idet import (
     pass1_stats,
     read_idet_csv,
 )
-from tests.helpers import PRIVATE_TITLES, PUBLIC_TITLES, read_json
+from tests.helpers import PRIVATE_TITLES, PUBLIC_TITLES, SLUGS, read_json
 
 PRINT = """frame:0    pts:0       pts_time:0
 lavfi.idet.repeated.current_frame=neither
@@ -86,10 +86,6 @@ def test_summary_parser_takes_the_last_block() -> None:
     assert s["repeated"] == {"neither": 900, "top": 50, "bottom": 50}
     assert s["multiple"] == {"tff": 700, "bff": 2, "progressive": 290, "undetermined": 8}
     assert s["single"]["tff"] == 600
-
-
-SLUGS = ["deinterlaced_telecine-a", "hard_telecine-a", "hard_telecine-b", "interlaced-a",
-         "mixed-a", "progressive-a", "soft_telecine-a"]
 
 
 @pytest.mark.private_fixtures

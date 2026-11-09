@@ -140,7 +140,8 @@ def evidence_from_tables(a: Path) -> tuple[Evidence, str]:
                   combed_run_length_histogram=p2.combed_run_length_histogram,
                   duplicate_period_score=p2.duplicate_period_score,
                   near_duplicate_percent=p2.near_duplicate_percent,
-                  video_sourced_percent=p2.video_sourced_percent)
+                  video_sourced_percent=p2.video_sourced_percent,
+                  duplicate_phase_share=p2.duplicate_phase_share)
     ev["thresholds_version"] = THRESHOLDS.version
     return Evidence.model_validate(ev), p1.dominant_order
 

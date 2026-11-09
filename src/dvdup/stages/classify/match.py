@@ -5,7 +5,10 @@ Residual segments: 1-s buckets on the rff=True 30000/1001 grid with >= 20% `_Com
 merged, padded 0.5 s, clamped to the title. Near-duplicate (user, 2026-11-06): frame n is one when
 totaldiff[n] <= near_dup_ratio x max(totaldiff[n-1], totaldiff[n+1]); the first and last frames
 never are. duplicate_period_score: the share of non-overlapping 5-frame windows from frame 0 (full
-windows only) holding exactly one near-duplicate.
+windows only) holding exactly one near-duplicate. duplicate_phase_share (D21): in blocks of
+`phase_block_frames` from frame 0, the near-duplicates on each block's most common position mod 5,
+over all near-duplicates; random near-duplicates spread over the five positions, a 1-in-5 pattern
+does not.
 """
 
 from __future__ import annotations
@@ -106,6 +109,19 @@ def duplicate_period_score(near_dup: Sequence[bool]) -> float | None:
     return round(sum(w == 1 for w in windows) / len(windows), 4) if windows else None
 
 
+def duplicate_phase_share(near_dup: Sequence[bool], block: int) -> float | None:
+    """None when there is no near-duplicate at all."""
+    dominant = total = 0
+    for start in range(0, len(near_dup), block):
+        counts = [0] * DUP_WINDOW
+        for n in range(start, min(start + block, len(near_dup))):
+            if near_dup[n]:
+                counts[n % DUP_WINDOW] += 1
+        dominant += max(counts)
+        total += sum(counts)
+    return round(dominant / total, 4) if total else None
+
+
 @dataclass(frozen=True)
 class Pass2Stats:
     frames: int
@@ -116,6 +132,7 @@ class Pass2Stats:
     duplicate_period_score: float | None = None
     near_duplicate_percent: float | None = None
     video_sourced_percent: float | None = None
+    duplicate_phase_share: float | None = None
 
 
 def pass2_stats(rows: Sequence[MatchRow], *, field_matching: bool,
@@ -123,9 +140,11 @@ def pass2_stats(rows: Sequence[MatchRow], *, field_matching: bool,
     n = len(rows)
     nd = near_duplicates([r.totaldiff for r in rows], near_dup_ratio)
     score = duplicate_period_score(nd)
+    phase = duplicate_phase_share(nd, THRESHOLDS.phase_block_frames)
     if not field_matching:
         return Pass2Stats(frames=n, field_matching=False, residual_percent=None,
-                          duplicate_period_score=score, near_duplicate_percent=pct(sum(nd), n))
+                          duplicate_period_score=score, near_duplicate_percent=pct(sum(nd), n),
+                          duplicate_phase_share=phase)
     combed = [r.combed or 0 for r in rows]
     segs = residual_segments(combed)
     inside = sum(s.end_frame - s.start_frame for s in segs)
@@ -133,4 +152,4 @@ def pass2_stats(rows: Sequence[MatchRow], *, field_matching: bool,
                       residual_segments=segs,
                       combed_run_length_histogram=run_length_histogram(combed),
                       duplicate_period_score=score, near_duplicate_percent=pct(sum(nd), n),
-                      video_sourced_percent=pct(inside, n))
+                      video_sourced_percent=pct(inside, n), duplicate_phase_share=phase)

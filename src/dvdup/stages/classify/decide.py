@@ -3,10 +3,11 @@
 Every number is in thresholds.py and unverified until M2. In order:
 
 1. Early exits (pass 1 + the prior): interlaced_percent <= 1% and at most 5 s of interlaced
-   segments -> soft_telecine when flag_rff_percent >= 30%; else the duplicate-period test:
-   deinterlaced_telecine (decimate) when the score reaches the cut-off; else progressive.
-2. Guards: combing with no field order (tff = bff = 0) or field_order_consistency < 0.85 ->
-   ambiguous.
+   segments -> soft_telecine when flag_rff_percent >= 45%; mixed (manual, D22) when it is
+   between 1% and 45%; else the duplicate-period test: deinterlaced_telecine (decimate) when
+   the score reaches the cut-off and the near-duplicates keep one phase per block (D21; a score
+   without the phase is ambiguous); else progressive.
+2. Guard: field_order_consistency < 0.85 -> ambiguous.
 3. After pass 2 (VFM residual), NTSC: residual <= 1%, segments within the noise allowance and
    repeated fields 12-30% -> hard_telecine (ivtc); residual >= 20% -> interlaced (bob); residual
    <= 1% with segments, or 1% < residual < 20% with clustered runs -> mixed; else ambiguous.
@@ -73,24 +74,45 @@ def decide(ev: Evidence, *, dominant_order: str, standard: str, stream_fps: str,
         gate = [_rel(ip, t.early_exit_interlaced_max, above=False),
                 _rel(iseg_s, t.early_exit_interlaced_segment_s_max, above=False)]
         rff = ev.flag_rff_percent or 0.0
-        if rff >= t.soft_telecine_rff_min:
+        if rff >= t.rff_soft_min:
             return Decision(
                 "soft_telecine", "ignore_rff", "progressive", film, False,
-                _confidence([*gate, _rel(rff, t.soft_telecine_rff_min, above=True)]),
+                _confidence([*gate, _rel(rff, t.rff_soft_min, above=True)]),
                 f"Soft telecine: {rff:.1f}% of coded frames carry repeat_pict (>= "
-                f"{t.soft_telecine_rff_min:g}%) and pass 1 finds {ip:.3f}% interlaced frames; "
+                f"{t.rff_soft_min:g}%) and pass 1 finds {ip:.3f}% interlaced frames; "
                 f"the coded progressive frames are kept at {film}.", "rff 3:2 (soft)")
+        if rff >= t.rff_partial_min:
+            return Decision(
+                "mixed", "manual", "progressive", stream_fps, True, 0.0,
+                f"Mixed: {rff:.1f}% of coded frames carry repeat_pict (between "
+                f"{t.rff_partial_min:g}% and {t.rff_soft_min:g}%): partly soft-telecined film, "
+                "partly video; ignore_rff would stretch the video and none would comb the film. "
+                "v1 stops here: v2's per-range VFR is the intended route, or a human may set "
+                "plan.action with cadence.override true.", "partial rff")
         score = ev.duplicate_period_score
         if score is None:
             raise DvdupError("the duplicate-period test needs a pass-2 table (match.csv.gz)")
         nd = ev.near_duplicate_percent or 0.0
+        phase = ev.duplicate_phase_share
+        if score >= t.duplicate_period_min and phase is not None and phase < t.phase_share_min:
+            return Decision(
+                "ambiguous", "manual", "progressive", stream_fps, True, 0.0,
+                f"Ambiguous: {score:.1%} of 5-frame windows hold exactly one near-duplicate (>= "
+                f"{t.duplicate_period_min:g}), but only {phase:.1%} of the near-duplicates keep "
+                f"one phase (position mod 5) within {t.phase_block_frames}-frame blocks (< "
+                f"{t.phase_share_min:g}): not a 1-in-5 pattern, maybe noisy or static 29.97p "
+                "content; decimating would drop real frames. Set the recipe by hand.", None)
         if score >= t.duplicate_period_min:
+            phase_m = ([] if phase is None
+                       else [_rel(phase, t.phase_share_min, above=True)])
             return Decision(
                 "deinterlaced_telecine", "decimate", "progressive", film, True,
-                _confidence([*gate, _rel(score, t.duplicate_period_min, above=True)]),
+                _confidence([*gate, _rel(score, t.duplicate_period_min, above=True), *phase_m]),
                 f"Deinterlaced telecine: progressive frames with exactly one near-duplicate in "
-                f"{score:.1%} of 5-frame windows (>= {t.duplicate_period_min:g}); VDecimate "
-                f"drops one frame in five to {film}.", "1-in-5 duplicates")
+                f"{score:.1%} of 5-frame windows (>= {t.duplicate_period_min:g})"
+                + (f", {phase:.1%} of them on one phase per block (>= {t.phase_share_min:g})"
+                   if phase is not None else "")
+                + f"; VDecimate drops one frame in five to {film}.", "1-in-5 duplicates")
         doubled = nd >= t.doubled_rate_min
         shape = (f"{nd:.1f}% of frames repeat their predecessor: content at half the stream "
                  "rate, doubled (the doubled-rate shape), passed through and never decimated"
@@ -104,11 +126,10 @@ def decide(ev: Evidence, *, dominant_order: str, standard: str, stream_fps: str,
 
     order = dominant_order
     foc = ev.field_order_consistency
-    # 2. guards
-    if foc is None:
-        return Decision("ambiguous", "manual", order, stream_fps, True, 0.0,
-                        f"Ambiguous: {ip:.3f}% of frames look combed but idet gives no field "
-                        "order (tff = bff = 0); set the recipe by hand.", None)
+    if foc is None:  # combing is pass 1's tff + bff, so a real table always has an order
+        raise DvdupError("pass 1 counts combed frames but no tff or bff frame; the idet table "
+                         "is inconsistent (no field order)")
+    # 2. guard
     if foc < t.field_order_consistency_min:
         return Decision("ambiguous", "manual", order, stream_fps, True, 0.0,
                         f"Ambiguous: the field order flips (consistency {foc:.3f} < "
@@ -162,10 +183,10 @@ def decide(ev: Evidence, *, dominant_order: str, standard: str, stream_fps: str,
 
 
 def pass2_mode(ev: Evidence, t: Thresholds = THRESHOLDS) -> str | None:
-    """Which pass 2 the pass-1 evidence calls for: None (soft telecine exits on the prior),
+    """Which pass 2 the pass-1 evidence calls for: None (soft or partial RFF exits on the prior),
     'nofm' (the duplicate-period test without field matching) or 'vfm' (VFM + VDecimate)."""
     ip = ev.interlaced_percent if ev.interlaced_percent is not None else 0.0
     if ip <= t.early_exit_interlaced_max and (
             _seconds(ev.interlaced_segments) <= t.early_exit_interlaced_segment_s_max):
-        return None if (ev.flag_rff_percent or 0.0) >= t.soft_telecine_rff_min else "nofm"
+        return None if (ev.flag_rff_percent or 0.0) >= t.rff_partial_min else "nofm"
     return "vfm"

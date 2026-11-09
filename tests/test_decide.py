@@ -4,6 +4,7 @@ mixed -> always manual (D19 = C), the calibrated duplicate test, determinism, --
 from __future__ import annotations
 
 import copy
+import random
 import shutil
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 import pytest
 
 from dvdup.context import Context
-from dvdup.errors import NeedsHumanError
+from dvdup.errors import DvdupError, NeedsHumanError
 from dvdup.models import Evidence, Segment, dump_recipe, load_recipe
 from dvdup.stages.classify.decide import Decision, decide
 from dvdup.thresholds import THRESHOLDS
@@ -135,10 +136,15 @@ def test_mixed_never_becomes_hybrid_or_bob(segments: list[dict[str, Any]],
     assert d.kind == "mixed" and d.action == "manual"
 
 
-def test_ambiguous_when_combing_has_no_field_order() -> None:
+def test_combing_without_a_field_order_is_an_inconsistent_table_not_a_class() -> None:
+    # D25: pass 1's combing is tff + bff, so a combed title always has a field order; the old
+    # "tff = bff = 0 -> ambiguous" row could never fire and is gone
     ev = _base(interlaced_percent=5.0, field_order_consistency=None)
-    d = decide(ev, dominant_order="tff", standard="ntsc", stream_fps="30000/1001")
-    assert (d.kind, d.action, d.confidence) == ("ambiguous", "manual", 0.0)
+    with pytest.raises(DvdupError, match="field order"):
+        decide(ev, dominant_order="tff", standard="ntsc", stream_fps="30000/1001")
+    d = decide(_base(interlaced_percent=5.0), dominant_order="tff", standard="ntsc",
+               stream_fps="30000/1001")
+    assert (d.kind, d.action) == ("hard_telecine", "ivtc")
 
 
 def test_ambiguous_when_field_order_flips() -> None:
@@ -168,6 +174,118 @@ def test_pal_two_two_row_untested() -> None:
     d = decide(ev, dominant_order="tff", standard="pal", stream_fps="25/1")
     assert (d.kind, d.action, d.output_fps, d.detected_pattern) == ("hard_telecine", "ivtc",
                                                                      "25/1", "2:2")
+
+
+def _progressive_content(rff: float) -> Evidence:
+    return _base(interlaced_percent=0.1, interlaced_segments=[], flag_rff_percent=rff,
+                 duplicate_period_score=0.01, near_duplicate_percent=1.0)
+
+
+@pytest.mark.parametrize("rff", [1.0, 12.0, 30.0, 44.99])
+def test_partial_rff_stops_as_mixed_naming_v2(rff: float) -> None:
+    # D22: neither ignore_rff (stretches the video parts) nor none (combs the film parts)
+    ev = _progressive_content(rff)
+    d = decide(ev, dominant_order="tff", standard="ntsc", stream_fps="30000/1001")
+    assert (d.kind, d.action, d.confidence) == ("mixed", "manual", 0.0)
+    assert "v2" in d.reason and f"{rff:.1f}%" in d.reason
+    assert ev.flag_rff_percent == rff  # the RFF share travels in the evidence
+
+
+def test_partial_rff_band_edges() -> None:
+    assert (THRESHOLDS.rff_partial_min, THRESHOLDS.rff_soft_min) == (1.0, 45.0)
+
+    def kind(rff: float) -> str:
+        return decide(_progressive_content(rff), dominant_order="tff", standard="ntsc",
+                      stream_fps="30000/1001").kind
+
+    assert (kind(0.99), kind(1.0), kind(44.99), kind(45.0)) == (
+        "progressive", "mixed", "mixed", "soft_telecine")
+    soft = summary_evidence("soft_telecine-a")[0]["flag_rff_percent"]
+    assert soft >= THRESHOLDS.rff_soft_min  # 49.999: the fixture keeps its class
+
+
+# ---- R1 / D21: the phase test -----------------------------------------------------------------
+
+FRAMES = 18000  # ten minutes on the 30000/1001 grid
+
+
+def _aperiodic(density: float, seed: int) -> list[int]:
+    """Near-duplicates at random positions: noisy or static shots of true 29.97p content."""
+    rng = random.Random(seed)
+    return [rng.randint(10, 60) if rng.random() < density else rng.randint(800, 1200)
+            for _ in range(FRAMES)]
+
+
+def _one_in_five(detect: float, shift_every: int, seed: int) -> list[int]:
+    """Deinterlaced telecine: one duplicate in five, `detect` of them visible as near-duplicates,
+    the phase moved at random every `shift_every` frames (edits after the telecine)."""
+    rng = random.Random(seed)
+    out, phase = [], 0
+    for n in range(FRAMES):
+        if n and n % shift_every == 0:
+            phase = rng.randrange(5)
+        dup = n % 5 == phase and rng.random() < detect
+        out.append(rng.randint(10, 60) if dup else rng.randint(800, 1200))
+    return out
+
+
+def _decide_series(tmp_path: Path, totaldiff: list[int]) -> tuple[Decision, Evidence]:
+    """A progressive-content title whose pass-2 (no field matching) table is `totaldiff`,
+    through the stage's own table reader."""
+    from dvdup.stages.classify.idet import IdetRow, write_idet_csv
+    from dvdup.stages.classify.match import MatchRow, write_match_csv
+    from dvdup.stages.classify.stage import evidence_from_tables
+
+    a = tmp_path / "analysis"
+    a.mkdir()
+    (a / "flags.json").write_text('{"flag_interlaced_percent": 100.0, "flag_rff_percent": 0.0, '
+                                  '"flag_tff_percent": 100.0}', encoding="utf-8")
+    write_idet_csv(a / "idet.csv.gz", (IdetRow(n, f"{n * 1001 / 30000:.3f}", "progressive",
+                                               "progressive", "neither") for n in range(FRAMES)))
+    write_match_csv(a / "match.csv.gz", (MatchRow(n, None, None, None, 0, 0, td)
+                                         for n, td in enumerate(totaldiff)))
+    (a / "pass2.json").write_text('{"mode": "nofm", "order": null}', encoding="utf-8")
+    ev, order = evidence_from_tables(a)
+    return decide(ev, dominant_order=order, standard="ntsc", stream_fps="30000/1001"), ev
+
+
+def test_aperiodic_near_duplicates_at_20_percent_pass_the_score_but_not_the_phase_test(
+        tmp_path: Path) -> None:
+    d, ev = _decide_series(tmp_path, _aperiodic(0.20, seed=7))
+    assert ev.duplicate_period_score is not None
+    assert ev.duplicate_period_score >= THRESHOLDS.duplicate_period_min  # the R1 trap
+    assert (d.kind, d.action, d.confidence) == ("ambiguous", "manual", 0.0)
+    assert "phase" in d.reason
+    assert ev.duplicate_phase_share is not None
+    assert ev.duplicate_phase_share < THRESHOLDS.phase_share_min
+
+
+def test_one_in_five_with_edits_every_two_seconds_still_decimates(tmp_path: Path) -> None:
+    d, ev = _decide_series(tmp_path, _one_in_five(detect=0.75, shift_every=60, seed=3))
+    assert (d.kind, d.action) == ("deinterlaced_telecine", "decimate")
+    assert ev.duplicate_phase_share is not None
+    assert ev.duplicate_phase_share >= THRESHOLDS.phase_share_min
+
+
+def test_phase_block_and_cutoff_live_in_thresholds() -> None:
+    assert (THRESHOLDS.phase_block_frames, THRESHOLDS.phase_share_min) == (100, 0.55)
+
+
+@pytest.mark.private_fixtures
+def test_every_fixture_keeps_its_verdict_with_the_phase_test() -> None:
+    from dvdup.stages.classify.stage import evidence_from_tables
+
+    assert sorted(p.name for p in PRIVATE_TITLES.iterdir()) == SLUGS
+    shares = {}
+    for slug in SLUGS:
+        ev, order = evidence_from_tables(PRIVATE_TITLES / slug)
+        d = decide(ev, dominant_order=order, standard="ntsc", stream_fps="30000/1001")
+        label = read_json(PUBLIC_TITLES / slug / "label.json")
+        assert (d.kind, d.action) == (label["kind"], label["action"]), slug
+        shares[slug] = ev.duplicate_phase_share
+    # the one title that reaches the duplicate test with a passing score, and its margin
+    assert shares["deinterlaced_telecine-a"] == pytest.approx(0.861, abs=0.001)
+    assert shares["progressive-a"] == pytest.approx(0.202, abs=0.001)
 
 
 def test_decide_is_deterministic() -> None:

@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 
 @dataclass(frozen=True)
 class Thresholds:
-    version: str = "2026-11-06.u2"
+    version: str = "2026-11-09.u6"
 
     # ---- Stage 4: the early exits (pass 1 + the ffprobe prior) --------------------------------
     early_exit_interlaced_max: float = 1.0
@@ -26,9 +26,15 @@ class Thresholds:
     (progressive-a 2 s, deinterlaced_telecine-a 3 s, soft_telecine-a 3 s). Unit 2; unverified
     until M2."""
 
-    soft_telecine_rff_min: float = 30.0
-    """`flag_rff_percent` (%) at or above which a progressive-content title is soft telecine.
-    Sketch value; soft_telecine-a measures 50.0. Unverified until M2."""
+    rff_soft_min: float = 45.0
+    """`flag_rff_percent` (%) at or above which a progressive-content title is soft telecine
+    (pure 3:2 soft telecine flags 50% of coded frames). D22, replacing the sketch's 30;
+    soft_telecine-a measures 49.999. Re-checked in Unit 5; unverified until M2."""
+
+    rff_partial_min: float = 1.0
+    """`flag_rff_percent` (%) from which, below `rff_soft_min`, a progressive-content title is
+    partly soft-telecined: class mixed, action manual (D22). Every non-soft fixture measures 0.
+    Re-checked in Unit 5; unverified until M2."""
 
     near_dup_ratio: float = 0.3
     """Frame n is a near-duplicate when VDecimateTotalDiff[n] <= ratio x max(neighbours)
@@ -40,6 +46,16 @@ class Thresholds:
     deinterlaced_telecine (one duplicate in five). Fitted on 2 fixtures in Unit 2 at
     near_dup_ratio 0.3: deinterlaced_telecine-a 0.607, progressive-a 0.013. Replaces the sketch's
     0.8. Unverified until M2."""
+
+    phase_block_frames: int = 100
+    phase_share_min: float = 0.55
+    """The phase test (D21): in blocks of `phase_block_frames` frames from frame 0 (100 = 3.3 s,
+    short enough for edits that move the phase), the share of near-duplicates that sit on their
+    block's most common position mod 5, over all blocks. A title that passes the duplicate-period
+    score needs at least `phase_share_min`, else it is ambiguous. Calibrated in Unit 6:
+    deinterlaced_telecine-a 0.861 (+0.311); seeded aperiodic near-duplicates that pass the score
+    (9-36% density) at most 0.386 (-0.164), 20% density about 0.32; a true 1-in-5 pattern whose
+    phase moves every 2 s 0.675 (+0.125). Unverified until M2."""
 
     doubled_rate_min: float = 40.0
     """`near_duplicate_percent` (%) at or above which a `progressive` title's reason names the

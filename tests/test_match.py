@@ -14,7 +14,7 @@ from dvdup.stages.classify.match import (
     residual_segments,
     run_length_histogram,
 )
-from tests.helpers import PRIVATE_TITLES, PUBLIC_TITLES, read_json
+from tests.helpers import PRIVATE_TITLES, PUBLIC_TITLES, SLUGS, read_json
 
 
 def test_residual_segments_merge_gaps_and_pad() -> None:
@@ -76,10 +76,6 @@ def test_stats_without_field_matching_leave_residual_empty() -> None:
     stats = pass2_stats(rows, field_matching=False, near_dup_ratio=0.3)
     assert stats.residual_percent is None and stats.residual_segments == []
     assert stats.duplicate_period_score == pytest.approx(0.9)
-
-
-SLUGS = ["deinterlaced_telecine-a", "hard_telecine-a", "hard_telecine-b", "interlaced-a",
-         "mixed-a", "progressive-a", "soft_telecine-a"]
 
 
 @pytest.mark.private_fixtures
