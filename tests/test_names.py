@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dvdup.errors import ContainmentError
+from dvdup.errors import ContainmentError, DvdupError
 from dvdup.names import safe_name
 from dvdup.paths import WorkDir, ensure_inside
 
@@ -32,7 +32,7 @@ def test_long_names_are_cut_to_200() -> None:
 
 @pytest.mark.parametrize("raw", ["", "   ", "///", "-.-", "éè"])
 def test_empty_after_sanitizing_is_an_error(raw: str) -> None:
-    with pytest.raises(ValueError, match="no usable characters"):
+    with pytest.raises(DvdupError, match="no usable characters"):
         safe_name(raw)
 
 

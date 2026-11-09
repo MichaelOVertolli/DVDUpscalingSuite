@@ -211,3 +211,30 @@ def test_stage2_repacks_pcm_dvd_losslessly(tmp_path: Path, audio: str, codec: st
                             ["-f", "dvdvideo", "-title", "1"])
     assert _decoded_md5(source, "0:a:0", []) == expected
     assert [(r.to, r.bits, r.md5) for r in info.audio_repack] == [(codec, bits, expected)]
+
+
+def test_mkvmerge_json_without_a_track_id_is_a_clear_error() -> None:
+    from dvdup.stages.demux import track_list
+    from tests.fakes import FakeRunner, ok
+
+    runner = FakeRunner(lambda tool, args, stdout: ok(args, '{"tracks": [{"type": "audio"}]}'))
+    with pytest.raises(Exception) as info:
+        track_list(runner, Path("source.mkv"))
+    assert isinstance(info.value, DvdupError), repr(info.value)
+    assert "mkvmerge -J" in str(info.value) and "'id'" in str(info.value)
+
+
+def test_a_failed_ffmpeg_leaves_no_partial_source(tmp_path: Path) -> None:
+    from dvdup.tools import CompletedRun
+
+    def failing(tool: str, args: list[str], stdout: Path | None) -> Any:
+        if tool == "ffmpeg" and "dvdvideo" in args:
+            Path(next(a for a in args if a.endswith(".mkv"))).write_bytes(b"half a title")
+            return CompletedRun(list(args), 1, b"", b"read error\n", 0.0)
+        return None
+
+    ctx = _ctx(tmp_path, FakeRunner(failing, Disc([AC3], [100.1])))
+    with pytest.raises(DvdupError, match="ffmpeg"):
+        demux_title(ctx, DISC, 1)
+    title = ctx.disc(DISC).title(1)
+    assert sorted(p.name for p in title.path.glob("*.mkv")) == []

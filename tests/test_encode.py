@@ -19,9 +19,10 @@ from dvdup.models import Manifest, Recipe, dump_recipe
 from dvdup.stages.encode import encode_title, mkvmerge_argv, x265_argv
 from dvdup.tools import SubprocessRunner
 from tests.fakes import FakeRunner, ok
-from tests.helpers import make_recipe
+from tests.helpers import make_recipe, recipe_dict
 
-AFFINITY = len(os.sched_getaffinity(0))
+AFFINITY = (len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity")
+            else os.cpu_count() or 1)
 
 
 def test_default_x265_argv() -> None:
@@ -34,6 +35,21 @@ def test_default_x265_argv() -> None:
     assert "--sar 1:1 --fps 24000/1001" in joined
     assert argv[argv.index("--pools") + 1] == str(AFFINITY)
     assert "--frame-threads" not in argv
+
+
+def test_pools_fall_back_to_the_cpu_count_without_sched_getaffinity(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    from dvdup.stages import encode
+
+    monkeypatch.delattr(os, "sched_getaffinity", raising=False)
+    monkeypatch.setattr(os, "cpu_count", lambda: 6)
+    try:
+        got: object = encode.affinity()
+    except AttributeError as exc:  # the red: no fallback
+        got = exc
+    assert got == 6
+    argv = x265_argv(make_recipe(), Path("v"), preset=None, pools=None, frame_threads=None)
+    assert argv[argv.index("--pools") + 1] == "6"
 
 
 def test_preset_precedence() -> None:
@@ -82,7 +98,11 @@ def _fake() -> FakeRunner:
     def handler(tool: str, args: list[str], stdout: Path | None) -> Any:
         if tool == "vspipe" and args[0] == "--info":
             return ok(args, "Width: 1440\nHeight: 1080\nFrames: 72\nFPS: 24000/1001 (23.976 fps)\n")
-        if tool in ("vspipe", "x265", "mkvmerge"):
+        if tool in ("x265", "mkvmerge"):  # write the output file, as the real tools do
+            flag = "--output" if tool == "x265" else "-o"
+            Path(args[args.index(flag) + 1]).write_bytes(tool.encode())
+            return ok(args)
+        if tool == "vspipe":
             return ok(args)
         return None
 
@@ -143,12 +163,66 @@ def test_relay_hash_is_the_sha256_of_every_byte(tmp_path: Path, stub_path: Calla
     sink = tmp_path / "x265-input.bin"
     monkeypatch.setenv("STUB_VSPIPE_EMIT_BYTES", str(size))
     monkeypatch.setenv("STUB_X265_SINK", str(sink))
+    monkeypatch.setenv("STUB_X265_WRITE_AFTER", "--output")
+    monkeypatch.setenv("STUB_MKVMERGE_WRITE_AFTER", "-o")
     ctx = _title(tmp_path, make_recipe(), SubprocessRunner())
     manifest = encode_title(ctx, "0123456789abcdef", 1)
     assert manifest is not None
     data = sink.read_bytes()
     assert len(data) == size == manifest.stream_bytes
     assert manifest.stream_sha256 == hashlib.sha256(data).hexdigest()
+
+
+def _encodes(runner: FakeRunner) -> int:
+    return len(runner.calls_of("x265"))
+
+
+def test_only_the_script_body_and_x265_settings_trigger_a_reencode(tmp_path: Path) -> None:
+    from dvdup.stages.filter import filter_title
+
+    recipe = make_recipe()
+    runner = _fake()
+    ctx = _title(tmp_path, recipe, runner)
+    title = ctx.disc(recipe.disc_id).title(1)
+
+    def edit(**changes: Any) -> int:
+        data = recipe_dict(**changes)
+        title.recipe.write_text(dump_recipe(Recipe.model_validate(data)), encoding="utf-8")
+        filter_title(ctx, recipe.disc_id, 1)
+        encode_title(ctx, recipe.disc_id, 1)
+        return _encodes(runner)
+
+    assert edit() == 1
+    # D23: a label, a track language or copy: false after an encode does not re-encode
+    second = {"id": 2, "codec": "AC-3", "lang": "fre", "name": "", "default": False,
+              "copy": False}
+    assert edit(output_name="Renamed", **{"tracks.audio": [
+        {"id": 1, "codec": "AC-3", "lang": "de", "name": "Stereo", "default": True,
+         "copy": True}, second]}) == 1
+    # the crop, the action or the preset do
+    assert edit(**{"plan.crop": [8, 8, 0, 0], "plan.target": None}) == 2
+    assert edit(**{"cadence.kind": "interlaced", "plan.action": "bob",
+                   "plan.output_fps": "60000/1001"}) == 3
+    assert edit(encode={"preset": "slow"}) == 4
+
+
+def test_a_failed_encode_leaves_no_video_behind(tmp_path: Path) -> None:
+    from tests.fakes import CompletedRun
+
+    def failing(tool: str, args: list[str], stdout: Path | None) -> Any:
+        if tool == "x265":
+            Path(args[args.index("--output") + 1]).write_bytes(b"half")
+            return CompletedRun(list(args), 1, b"", b"x265 [error]: out of memory\n", 0.0)
+        return None
+
+    runner = FakeRunner(failing, *_fake().handlers)
+    ctx = _title(tmp_path, make_recipe(), runner)
+    title = ctx.disc("0123456789abcdef").title(1)
+    title.hevc.write_bytes(b"an older encode")
+    title.video.write_bytes(b"an older encode")
+    with pytest.raises(DvdupError, match="x265"):
+        encode_title(ctx, "0123456789abcdef", 1)
+    assert sorted(p.name for p in title.path.iterdir() if p.name.startswith("video")) == []
 
 
 # ---- integration ------------------------------------------------------------------------------

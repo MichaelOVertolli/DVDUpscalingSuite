@@ -257,6 +257,19 @@
           "default": null,
           "title": "Duplicate Period Score"
         },
+        "duplicate_phase_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Share of near-duplicates on their block's most common position mod 5 (the phase test, D21); null when not measured.",
+          "title": "Duplicate Phase Share"
+        },
         "field_order_consistency": {
           "anyOf": [
             {
@@ -506,6 +519,7 @@
         },
         "letterbox_crop": {
           "default": false,
+          "description": "v2 (automatic letterbox detection); must be false.",
           "title": "Letterbox Crop",
           "type": "boolean"
         },
@@ -529,6 +543,7 @@
         },
         "sharpen": {
           "default": 0.0,
+          "description": "v2; must be 0.",
           "title": "Sharpen",
           "type": "number"
         },

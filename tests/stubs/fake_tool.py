@@ -8,6 +8,7 @@ STUB_NAME. Each variable below is read as STUB_<NAME>_<KEY> first, then STUB_<KE
   env STUB_STDERR_LINES  print this many numbered lines to stderr
   env STUB_EMIT_BYTES    write this many deterministic bytes to stdout (the vspipe role)
   env STUB_SINK          copy stdin to this file (the x265 role)
+  env STUB_WRITE_AFTER   write a small file at the argv element after this flag (an output)
 """
 
 import os
@@ -49,4 +50,7 @@ if sink:
             fh.write(data)
     with open(sink + ".argv", "w", encoding="utf-8") as fh:
         fh.write("\n".join(sys.argv[1:]))
+write_after = env("WRITE_AFTER")
+if write_after and write_after in sys.argv[1:-1]:
+    Path(sys.argv[sys.argv.index(write_after) + 1]).write_bytes(name.encode())
 sys.exit(int(env("EXIT", "0")))

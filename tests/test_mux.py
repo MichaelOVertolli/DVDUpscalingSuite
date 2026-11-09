@@ -13,7 +13,7 @@ import pytest
 
 from dvdup.context import Context
 from dvdup.errors import DvdupError
-from dvdup.models import Recipe, dump_recipe
+from dvdup.models import Manifest, Recipe, dump_model, dump_recipe
 from dvdup.stages.mux import add_size_line, mux_argv, mux_title, verify_start
 from dvdup.tools import SubprocessRunner
 from tests.fakes import FakeRunner, ok
@@ -118,12 +118,20 @@ def test_start_offset_check_boundary(tmp_path: Path) -> None:
 
 
 def _mux_ctx(tmp_path: Path, runner: Any, recipe: Recipe) -> Context:
+    """A title with a video.mkv whose manifest matches the recipe (as `dvdup encode` writes)."""
+    from dvdup.stages.encode import current_video_sha256
+
     ctx = Context(work=tmp_path / "work", out=tmp_path / "out", runner=runner)
     title = ctx.disc(recipe.disc_id).title(1)
     title.path.mkdir(parents=True)
     title.recipe.write_text(dump_recipe(recipe), encoding="utf-8")
-    for f in (title.video, title.source, title.manifest):
+    for f in (title.video, title.source):
         f.write_text("x", encoding="utf-8")
+    manifest = Manifest(dvdup_version="test", recipe_sha256="r", stream_sha256="s",
+                        stream_bytes=0, frames=1, output_fps=recipe.plan.output_fps,
+                        preset="medium", pools=2, tool_versions={}, argv={}, encoded_at="now")
+    manifest.video_sha256 = current_video_sha256(recipe, title, manifest)
+    title.manifest.write_text(dump_model(manifest), encoding="utf-8")
     return ctx
 
 
@@ -174,6 +182,78 @@ def test_unnamed_title_needs_a_label(tmp_path: Path) -> None:
     ctx = _mux_ctx(tmp_path, _mux_fake(0.0, 10.0), recipe)
     with pytest.raises(NeedsHumanError, match="label"):
         mux_title(ctx, recipe.disc_id, 1)
+
+
+def _mkvmerge_outputs(runner: FakeRunner) -> int:
+    return sum("-o" in a for a in runner.calls_of("mkvmerge"))
+
+
+def test_a_new_source_mkv_reruns_the_mux(tmp_path: Path) -> None:
+    recipe = make_recipe()
+    runner = _mux_fake(0.0, 10.0)
+    ctx = _mux_ctx(tmp_path, runner, recipe)
+    mux_title(ctx, recipe.disc_id, 1)
+    mux_title(ctx, recipe.disc_id, 1)
+    assert _mkvmerge_outputs(runner) == 1  # the stamp matches
+    ctx.disc(recipe.disc_id).title(1).source.write_text("demuxed again", encoding="utf-8")
+    mux_title(ctx, recipe.disc_id, 1)
+    assert _mkvmerge_outputs(runner) == 2
+
+
+def test_the_manifest_copy_stays_inside_out(tmp_path: Path) -> None:
+    from dvdup.errors import ContainmentError
+
+    recipe = make_recipe()
+    ctx = _mux_ctx(tmp_path, _mux_fake(0.0, 10.0), recipe)
+    outside = tmp_path / "elsewhere.json"
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "Test Title.manifest.json").symlink_to(outside)
+    with pytest.raises(ContainmentError):
+        mux_title(ctx, recipe.disc_id, 1)
+    assert not outside.exists()
+
+
+def _encoded(tmp_path: Path) -> tuple[Context, Recipe]:
+    """recipe -> filter -> encode (faked tools), with a runner that also serves mux."""
+    from dvdup.stages.encode import encode_title
+    from dvdup.stages.filter import filter_title
+
+    def encoder(tool: str, args: list[str], stdout: Path | None) -> Any:
+        if tool == "vspipe" and args[0] == "--info":
+            return ok(args, "Frames: 240\n")
+        if tool == "x265":
+            Path(args[args.index("--output") + 1]).write_bytes(b"hevc")
+            return ok(args)
+        return ok(args) if tool == "vspipe" else None
+
+    recipe = make_recipe()
+    ctx = _mux_ctx(tmp_path, FakeRunner(encoder, *_mux_fake(0.0, 10.0).handlers), recipe)
+    for f in (ctx.disc(recipe.disc_id).title(1).video, ctx.disc(recipe.disc_id).title(1).manifest):
+        f.unlink()
+    filter_title(ctx, recipe.disc_id, 1)
+    encode_title(ctx, recipe.disc_id, 1)
+    return ctx, recipe
+
+
+def test_mux_takes_a_video_whose_hash_matches_the_recipe(tmp_path: Path) -> None:
+    ctx, recipe = _encoded(tmp_path)
+    title = ctx.disc(recipe.disc_id).title(1)
+    # a new name and a track language do not touch the video
+    edited = make_recipe(output_name="Renamed", **{"tracks.audio": [
+        {"id": 1, "codec": "AC-3", "lang": "de", "name": "Stereo", "default": True,
+         "copy": True}]})
+    title.recipe.write_text(dump_recipe(edited), encoding="utf-8")
+    assert mux_title(ctx, recipe.disc_id, 1).name == "Renamed.mkv"
+
+
+def test_mux_refuses_a_video_encoded_from_another_recipe(tmp_path: Path) -> None:
+    ctx, recipe = _encoded(tmp_path)
+    title = ctx.disc(recipe.disc_id).title(1)
+    edited = make_recipe(**{"plan.crop": [8, 8, 0, 0], "plan.target": None})
+    title.recipe.write_text(dump_recipe(edited), encoding="utf-8")
+    with pytest.raises(DvdupError, match="dvdup encode"):
+        mux_title(ctx, recipe.disc_id, 1)
+    assert list((tmp_path / "out").glob("*.mkv")) == []
 
 
 # ---- integration ------------------------------------------------------------------------------

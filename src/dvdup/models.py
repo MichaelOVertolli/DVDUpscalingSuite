@@ -14,6 +14,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from dvdup.errors import DvdupError
+
 CadenceKind = Literal["progressive", "soft_telecine", "hard_telecine", "interlaced",
                       "deinterlaced_telecine", "mixed", "ambiguous"]
 FieldOrder = Literal["tff", "bff", "progressive"]
@@ -126,6 +128,10 @@ class Evidence(StrictModel):
         default=None,
         description="Frames inside residual_segments / all pass-2 frames, % (the video-sourced "
                     "share of a mixed title, D19).")
+    duplicate_phase_share: float | None = Field(
+        default=None,
+        description="Share of near-duplicates on their block's most common position mod 5 "
+                    "(the phase test, D21); null when not measured.")
 
 
 class Source(StrictModel):
@@ -165,13 +171,14 @@ class Plan(StrictModel):
     action: Action
     output_fps: str
     rff: bool = Field(description="bs.VideoSource rff: false for soft_telecine, true otherwise.")
-    letterbox_crop: bool = False
+    letterbox_crop: bool = Field(default=False, description="v2 (automatic letterbox "
+                                                            "detection); must be false.")
     crop: tuple[int, int, int, int] = Field(default=(0, 0, 0, 0),
                                             description="left, right, top, bottom; all even.")
     target: tuple[int, int] | None = Field(
         default=None, description="Recomputed from crop + PAR; must equal that value if given.")
     resizer: Literal["spline36", "lanczos"] = "spline36"
-    sharpen: float = 0.0
+    sharpen: float = Field(default=0.0, description="v2; must be 0.")
     cleanup: list[str] = Field(default_factory=list,
                                description="v2 (dering, dehalo, chroma_fix, dedot); must be empty.")
     deinterlace: dict[str, dict[str, DeintValue]] = Field(
@@ -199,6 +206,21 @@ class Plan(StrictModel):
     def _no_cleanup(cls, v: list[str]) -> list[str]:
         if v:
             raise ValueError(f"plan.cleanup {v} is a v2 feature; it must be empty in v1")
+        return v
+
+    @field_validator("sharpen")
+    @classmethod
+    def _no_sharpen(cls, v: float) -> float:
+        if v != 0.0:
+            raise ValueError(f"plan.sharpen {v:g} is a v2 feature; it must be 0 in v1")
+        return v
+
+    @field_validator("letterbox_crop")
+    @classmethod
+    def _no_letterbox_crop(cls, v: bool) -> bool:
+        if v:
+            raise ValueError("plan.letterbox_crop (automatic letterbox detection) is a v2 "
+                             "feature; it must be false in v1 (set plan.crop by hand)")
         return v
 
     @field_validator("output_fps")
@@ -329,6 +351,7 @@ class Recipe(StrictModel):
         if self.plan.action in QTGMC_ACTIONS and self.cadence.field_order == "progressive":
             raise ValueError(f"plan.action {self.plan.action!r} runs QTempGaussMC, which needs "
                              "cadence.field_order tff or bff, not progressive")
+        check_output_fps(self.plan.action, self.plan.output_fps, self.source.stream_fps)
         width, height = self.source.resolution
         expected = compute_target(width, height, self.source.par, self.plan.crop)
         if self.plan.target is None:
@@ -337,6 +360,34 @@ class Recipe(StrictModel):
             raise ValueError(f"plan.target {list(self.plan.target)} must be {list(expected)} "
                              "(recomputed from crop and PAR)")
         return self
+
+
+NTSC_STREAM = Fraction(30000, 1001)
+FILM_NTSC = Fraction(24000, 1001)
+
+
+def check_output_fps(action: str, output_fps: str, stream_fps: str) -> None:
+    """D24: the output rate each action can produce from `source.stream_fps` (the stream's
+    ffprobe r_frame_rate, measured at classify). `manual` is not checked; nor are PAL ivtc and
+    hybrid (2:2 keeps 25/1)."""
+    out, stream = parse_ratio(output_fps), parse_ratio(stream_fps)
+    ntsc = stream == NTSC_STREAM
+    rules: dict[str, tuple[Fraction, str]] = {
+        "none": (stream, "none keeps every frame at the stream rate"),
+        "ignore_rff": ((FILM_NTSC, ("ignore_rff keeps the coded film frames without the repeat "
+                                    "flags, at 24000/1001 on NTSC"))
+                       if ntsc else (stream, "ignore_rff keeps the coded frames at the stream rate")),
+        "decimate": (stream * Fraction(4, 5), "decimate drops one frame in five"),
+        "bob": (stream * 2, "bob doubles the rate (one frame per field)"),
+    }
+    if ntsc:
+        for act in ("ivtc", "hybrid"):
+            rules[act] = (FILM_NTSC, (f"NTSC {act} recovers the film frames at 24000/1001; the "
+                                      "stream rate would keep the repeated fields"))
+    if action in rules and out != rules[action][0]:
+        want, why = rules[action]
+        raise ValueError(f"plan.output_fps {output_fps} does not fit plan.action {action!r} on a "
+                         f"{stream_fps} stream: {why}; use {want.numerator}/{want.denominator}")
 
 
 def keep_overridden(existing: Recipe | None, new: Recipe) -> Recipe:
@@ -357,6 +408,8 @@ def dump_recipe(recipe: Recipe) -> str:
 
 
 def load_recipe(path: Path) -> Recipe:
+    if not path.exists():
+        raise DvdupError(f"{path} does not exist; run `dvdup classify` first")
     return Recipe.model_validate_json(path.read_text(encoding="utf-8"))
 
 
@@ -436,7 +489,7 @@ class Titles(StrictModel):
         for t in self.titles:
             if t.ix == n:
                 return t
-        raise KeyError(n)
+        raise DvdupError(f"title {n} is not in titles.json of disc {self.disc_id}")
 
 
 class Disc(StrictModel):
@@ -462,6 +515,10 @@ class Manifest(StrictModel):
     dvdup_version: str
     recipe_sha256: str
     stream_sha256: str = Field(description="sha256 of the y4m stream: the tier-2 restoration hash.")
+    video_sha256: str | None = Field(
+        default=None, description="sha256 of what the video depends on (D23): script.vpy without "
+                                  "its provenance header, plus the x265 settings and argv. Mux "
+                                  "refuses a video whose value differs from the recipe's now.")
     stream_bytes: int
     frames: int
     output_fps: str

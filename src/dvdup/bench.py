@@ -25,7 +25,7 @@ PRESET_ORDER = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium"
 def bench_offset(duration_s: float, seconds: float, seed: int) -> float:
     lo, hi = 0.1 * duration_s, 0.9 * duration_s - seconds
     if hi < lo:
-        raise ValueError(f"title too short ({duration_s:.0f} s) for a {seconds:.0f}-s cut "
+        raise DvdupError(f"title too short ({duration_s:.0f} s) for a {seconds:.0f}-s cut "
                          "inside 10-90% of it")
     return round(random.Random(seed).uniform(lo, hi), 3)
 
@@ -54,10 +54,14 @@ def bench_title(ctx: Context, disc_id: str, n: int, presets: list[str], seconds:
                 seed: int) -> str:
     title = ctx.disc(disc_id).title(n)
     recipe = load_recipe(title.recipe)
+    unknown = [p for p in presets if p not in PRESET_ORDER]
+    if unknown or not presets:
+        raise DvdupError(f"unknown x265 preset(s) {', '.join(map(repr, unknown))}; choose from "
+                         f"{', '.join(PRESET_ORDER)}")
+    offset = bench_offset(recipe.source.duration_s, seconds, seed)
     work = title.path / "bench"
     work.mkdir(parents=True, exist_ok=True)
     log = ctx.stage_log(ctx.disc(disc_id), "bench", title)
-    offset = bench_offset(recipe.source.duration_s, seconds, seed)
     clip = work / "clip.mkv"
     ctx.runner.run("ffmpeg", ["-nostdin", "-v", "error", "-y", "-ss", f"{offset:.3f}", "-i",
                               str(title.source), "-t", f"{seconds:g}", "-map", "0:v:0", "-c",

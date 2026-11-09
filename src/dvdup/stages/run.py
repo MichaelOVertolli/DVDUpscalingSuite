@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dvdup.context import Context
-from dvdup.errors import DvdupError, NeedsHumanError
+from dvdup.errors import EXPECTED_FAILURES, DvdupError, NeedsHumanError, failure_text
 from dvdup.paths import DISC_ID_RE
 from dvdup.stages.classify.stage import classify_title
 from dvdup.stages.demux import demux_title
@@ -51,8 +51,8 @@ def run_disc(ctx: Context, target: str, *, preset: str | None = None,
         except NeedsHumanError as exc:
             results.append(TitleResult(t.ix, name, "stopped", str(exc)))
             continue
-        except DvdupError as exc:
-            results.append(TitleResult(t.ix, name, "failed", str(exc).splitlines()[0]))
+        except (DvdupError, *EXPECTED_FAILURES) as exc:
+            results.append(TitleResult(t.ix, name, "failed", failure_text(exc).splitlines()[0]))
             continue
         results.append(TitleResult(t.ix, name, "done", ""))
     return results

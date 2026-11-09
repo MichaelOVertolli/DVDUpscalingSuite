@@ -12,7 +12,7 @@ from pathlib import Path
 
 from dvdup import __version__, stamps
 from dvdup.context import Context
-from dvdup.errors import DvdupError, NeedsHumanError
+from dvdup.errors import NeedsHumanError
 from dvdup.models import (
     QTGMC_ACTIONS,
     QTGMC_ENUMS,
@@ -22,6 +22,7 @@ from dvdup.models import (
     load_recipe,
     parse_ratio,
 )
+from dvdup.paths import TitleDir
 from dvdup.templating import render
 
 
@@ -79,6 +80,10 @@ def render_script(recipe: Recipe, source: Path, recipe_sha256: str) -> str:
         out_format={8: "YUV420P8", 10: "YUV420P10"}[recipe.encode.depth])
 
 
+def source_path(recipe: Recipe, title: TitleDir) -> Path:
+    return (title.path / recipe.source.path).resolve()
+
+
 def recipe_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -86,15 +91,13 @@ def recipe_sha256(path: Path) -> str:
 def filter_title(ctx: Context, disc_id: str, n: int) -> Path:
     disc = ctx.disc(disc_id)
     title = disc.title(n)
-    if not title.recipe.exists():
-        raise DvdupError(f"{title.recipe} does not exist; run `dvdup classify` first")
     recipe = load_recipe(title.recipe)
     digest = recipe_sha256(title.recipe)
     stamp = title.stamps / "filter.json"
     if stamps.should_skip(stamp, [title.recipe], [title.script], force=ctx.force,
                           recipe_sha256=digest) and recipe.plan.action != "manual":
         return title.script
-    source = (title.path / recipe.source.path).resolve()
-    title.script.write_text(render_script(recipe, source, digest), encoding="utf-8")
+    title.script.write_text(render_script(recipe, source_path(recipe, title), digest),
+                            encoding="utf-8")
     stamps.record(stamp, [title.recipe], recipe_sha256=digest)
     return title.script

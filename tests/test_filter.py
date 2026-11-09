@@ -127,8 +127,8 @@ def test_crop_target_and_letterbox() -> None:
     assert _pos(s, "core.std.Crop") < _pos(s, "format=vs.YUV420P16")
     tw = round(1080 * (704 * 8 / 9) / 480 / 2) * 2
     assert f"core.resize.Spline36(out, {tw}, 1080" in s
-    lb = _script("none", **{"plan.crop": [0, 0, 60, 60], "plan.target": None,
-                            "plan.letterbox_crop": True})
+    # a letterbox cropped by hand (plan.letterbox_crop, automatic detection, is v2: R8)
+    lb = _script("none", **{"plan.crop": [0, 0, 60, 60], "plan.target": None})
     assert "core.resize.Spline36(out, 1920, 1080" in lb
     wide = _script("none", **{"source.par": "32:27", "plan.target": None})
     assert "core.resize.Spline36(out, 1920, 1080" in wide

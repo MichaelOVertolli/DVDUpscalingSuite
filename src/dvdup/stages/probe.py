@@ -50,6 +50,13 @@ def _size(cells: list[tuple[int, int]]) -> int:
 
 
 def classify_titles(data: dict[str, Any], *, too_short_s: float) -> list[TitleInfo]:
+    try:
+        return _classify_titles(data, too_short_s=too_short_s)
+    except KeyError as exc:
+        raise DvdupError(f"lsdvd output: a track or cell has no {exc} key") from exc
+
+
+def _classify_titles(data: dict[str, Any], *, too_short_s: float) -> list[TitleInfo]:
     tracks: list[dict[str, Any]] = data["track"]
     info: dict[int, dict[str, Any]] = {}
     for t in tracks:

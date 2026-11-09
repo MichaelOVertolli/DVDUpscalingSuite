@@ -12,7 +12,7 @@ import typer
 
 from dvdup import __version__
 from dvdup.context import Context
-from dvdup.errors import DvdupError
+from dvdup.errors import EXPECTED_FAILURES, DvdupError, failure_text
 from dvdup.versions import all_versions
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
@@ -38,6 +38,9 @@ def _guard[T](fn: Callable[[], T]) -> T:
     except DvdupError as exc:
         typer.echo(f"error: {exc}" if exc.exit_code == 1 else f"needs a human: {exc}", err=True)
         raise typer.Exit(exc.exit_code) from exc
+    except EXPECTED_FAILURES as exc:
+        typer.echo(f"error: {failure_text(exc)}", err=True)
+        raise typer.Exit(1) from exc
 
 
 @app.callback()
@@ -120,6 +123,9 @@ def _per_title(c: Context, disc_id: str, titles: list[int] | None,
             worst = max(worst, exc.exit_code) if worst != 1 else 1
             if exc.exit_code == 1:
                 worst = 1
+        except EXPECTED_FAILURES as exc:
+            typer.echo(f"title {n}: error: {failure_text(exc)}", err=True)
+            worst = 1
     if worst:
         raise typer.Exit(worst)
 

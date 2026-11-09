@@ -8,7 +8,9 @@
   --subtitle-tracks for tracks with no events, which pass through unchanged);
 - exactly one default audio track, set explicitly; no audio codec option anywhere.
 
-Then two guards on the partial file: the D20 start-offset check (output's first video pts vs the
+Before anything runs, the manifest's video hash must equal the one the recipe gives now (D23,
+R5): a recipe edit that changes the video (crop, action, x265 settings) refuses the mux until the
+title is re-encoded. Then two guards on the partial file: the D20 start-offset check (output's first video pts vs the
 source's first decoded pts, by ffprobe, within 1 ms) and the duration guard (100 ms). A failure
 deletes the partial; success renames it and copies the manifest next to it.
 """
@@ -21,10 +23,11 @@ from pathlib import Path
 from dvdup import stamps
 from dvdup.context import Context
 from dvdup.errors import DvdupError, NeedsHumanError
-from dvdup.models import Recipe, load_recipe
+from dvdup.models import Manifest, Recipe, load_recipe
 from dvdup.names import safe_name
 from dvdup.paths import ensure_inside
 from dvdup.stages.demux import probe_duration
+from dvdup.stages.encode import current_video_sha256
 from dvdup.thresholds import THRESHOLDS
 from dvdup.tools import CallLog, ToolRunner
 
@@ -127,12 +130,18 @@ def mux_title(ctx: Context, disc_id: str, n: int) -> Path:
     for f in (title.video, title.manifest, title.source):
         if not f.exists():
             raise DvdupError(f"{f} does not exist; run the earlier stages first")
+    manifest = Manifest.model_validate_json(title.manifest.read_text(encoding="utf-8"))
+    if manifest.video_sha256 != current_video_sha256(recipe, title, manifest):
+        raise DvdupError(f"title {n}: video.mkv was encoded from another script or other x265 "
+                         "settings than recipe.json gives now; run `dvdup filter` and `dvdup "
+                         "encode` again")
     ctx.out.mkdir(parents=True, exist_ok=True)
     name = safe_name(recipe.output_name)
     final = ensure_inside(ctx.out / f"{name}.mkv", ctx.out)
     partial = ensure_inside(ctx.out / f"{name}.partial.mkv", ctx.out)
+    manifest_copy = ensure_inside(ctx.out / f"{name}.manifest.json", ctx.out)
     stamp = title.stamps / "mux.json"
-    inputs = [title.recipe, title.video, title.manifest]
+    inputs = [title.recipe, title.video, title.manifest, title.source]
     if stamps.should_skip(stamp, inputs, [final], force=ctx.force):
         return final
     log = ctx.stage_log(disc, "mux", title)
@@ -155,6 +164,6 @@ def mux_title(ctx: Context, disc_id: str, n: int) -> Path:
         partial.unlink(missing_ok=True)
         raise
     partial.replace(final)
-    shutil.copyfile(title.manifest, ctx.out / f"{name}.manifest.json")
+    shutil.copyfile(title.manifest, manifest_copy)
     stamps.record(stamp, inputs)
     return final

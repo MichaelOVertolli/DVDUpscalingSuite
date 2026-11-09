@@ -35,6 +35,7 @@ hand: change the model's descriptions and run the script again. Fields written i
 | `cadence.evidence.combed_run_length_histogram` | map of integer |  |  |
 | `cadence.evidence.detected_pattern` | string \| null | null |  |
 | `cadence.evidence.duplicate_period_score` | number \| null | null |  |
+| `cadence.evidence.duplicate_phase_share` | number \| null | null | Share of near-duplicates on their block's most common position mod 5 (the phase test, D21); null when not measured. |
 | `cadence.evidence.field_order_consistency` | number \| null | null |  |
 | `cadence.evidence.flag_interlaced_percent` | number \| null | null |  |
 | `cadence.evidence.flag_rff_percent` | number \| null | null |  |
@@ -78,11 +79,11 @@ hand: change the model's descriptions and run the script again. Fields written i
 | `plan.cleanup` | list of string |  | v2 (dering, dehalo, chroma_fix, dedot); must be empty. |
 | `plan.crop` | [integer, integer, integer, integer] | [0, 0, 0, 0] | left, right, top, bottom; all even. |
 | `plan.deinterlace` | map of map of boolean \| integer \| number \| string \| list of integer \| number \| map of map of boolean \| integer \| number |  | QTempGaussMC stage settings: {stage: {kwarg: value}}; enum values by name; a bobber as {"NNEDI3": {kwarg: value}}. |
-| `plan.letterbox_crop` | boolean | false |  |
+| `plan.letterbox_crop` | boolean | false | v2 (automatic letterbox detection); must be false. |
 | `plan.output_fps` | string | required |  |
 | `plan.resizer` | "spline36" \| "lanczos" | "spline36" |  |
 | `plan.rff` | boolean | required | bs.VideoSource rff: false for soft_telecine, true otherwise. |
-| `plan.sharpen` | number | 0.0 |  |
+| `plan.sharpen` | number | 0.0 | v2; must be 0. |
 | `plan.target` | [integer, integer] \| null | null | Recomputed from crop + PAR; must equal that value if given. |
 | `schema` | 1 | 1 |  |
 | `source` | Source | required |  |

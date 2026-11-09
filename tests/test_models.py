@@ -111,3 +111,59 @@ def test_schema_export_is_stable_and_matches_docs() -> None:
     assert '"title": "Recipe"' in first
     committed = REPO / "docs" / "recipe.schema.json"
     assert committed.read_text(encoding="utf-8").replace("\r\n", "\n") == first
+
+
+NTSC = {"source.stream_fps": "30000/1001", "source.standard": "ntsc"}
+PAL = {"source.stream_fps": "25/1", "source.standard": "pal", "source.resolution": [720, 576],
+       "source.par": "16:15", "plan.target": None}
+KIND = {"none": "progressive", "ignore_rff": "soft_telecine", "decimate": "deinterlaced_telecine",
+        "bob": "interlaced", "ivtc": "hard_telecine", "hybrid": "mixed"}
+ORDER = {"none": "progressive", "ignore_rff": "progressive", "decimate": "progressive",
+         "bob": "tff", "ivtc": "tff", "hybrid": "tff"}
+
+
+def _plan(stream: dict[str, object], action: str, fps: str) -> Recipe:
+    return make_recipe(**{**stream, "plan.action": action, "plan.output_fps": fps,
+                          "cadence.kind": KIND[action], "cadence.field_order": ORDER[action]})
+
+
+@pytest.mark.parametrize(("stream", "action", "fps"), [
+    (NTSC, "none", "30000/1001"), (NTSC, "ignore_rff", "24000/1001"),
+    (NTSC, "decimate", "24000/1001"), (NTSC, "bob", "60000/1001"),
+    (NTSC, "ivtc", "24000/1001"), (NTSC, "hybrid", "24000/1001"),
+    (PAL, "none", "25/1"), (PAL, "bob", "50/1"), (PAL, "ivtc", "25/1"),
+])
+def test_output_fps_that_fits_the_action_and_the_stream(stream: dict[str, object], action: str,
+                                                        fps: str) -> None:
+    assert _plan(stream, action, fps).plan.output_fps == fps
+
+
+@pytest.mark.parametrize(("stream", "action", "fps", "why"), [
+    (NTSC, "bob", "30000/1001", "bob doubles"),  # would double the duration, found only at mux
+    (NTSC, "none", "24000/1001", "none keeps"),
+    (NTSC, "ignore_rff", "30000/1001", "ignore_rff"),
+    (NTSC, "decimate", "30000/1001", "decimate drops"),
+    (NTSC, "ivtc", "30000/1001", "NTSC ivtc"),
+    (NTSC, "hybrid", "30000/1001", "NTSC hybrid"),
+    (PAL, "bob", "25/1", "bob doubles"),
+    (PAL, "none", "50/1", "none keeps"),
+])
+def test_output_fps_that_does_not_fit_is_rejected_with_the_reason(
+        stream: dict[str, object], action: str, fps: str, why: str) -> None:
+    with pytest.raises(ValidationError, match=why):
+        _plan(stream, action, fps)
+
+
+def test_manual_takes_any_rate() -> None:
+    recipe = make_recipe(**{"plan.action": "manual", "plan.output_fps": "30000/1001",
+                            "cadence.kind": "mixed"})
+    assert recipe.plan.output_fps == "30000/1001"
+
+
+@pytest.mark.parametrize(("field", "value"), [("plan.sharpen", 0.5),
+                                              ("plan.letterbox_crop", True)])
+def test_fields_nothing_reads_in_v1_reject_non_defaults_naming_v2(field: str,
+                                                                  value: object) -> None:
+    with pytest.raises(ValidationError, match=f"{field}.*v2"):
+        make_recipe(**{field: value})
+    assert make_recipe().plan.sharpen == 0.0 and make_recipe().plan.letterbox_crop is False

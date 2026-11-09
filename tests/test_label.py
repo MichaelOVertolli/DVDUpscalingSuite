@@ -76,3 +76,33 @@ def test_existing_recipe_gets_the_new_name(tmp_path: Path) -> None:
                            encoding="utf-8")
     _invoke(tmp_path, ["--set", "2", "Named Later"])
     assert load_recipe(recipe_path).output_name == "Named Later"
+
+
+def test_a_name_with_no_usable_characters_is_an_error_line(tmp_path: Path) -> None:
+    _setup(tmp_path)
+    result = _invoke(tmp_path, ["--set", "1", "///"])
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    assert "error: " in result.output  # type: ignore[attr-defined]
+    assert "no usable characters" in result.output  # type: ignore[attr-defined]
+
+
+def test_a_name_another_kept_title_uses_is_refused(tmp_path: Path) -> None:
+    disc = _setup(tmp_path)
+    assert _invoke(tmp_path, ["--set", "1", "Episode One"]).exit_code == 0  # type: ignore[attr-defined]
+    result = _invoke(tmp_path, ["--set", "2", "episode one"])  # one file on Windows
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    assert "error: " in result.output and "title 1" in result.output  # type: ignore[attr-defined]
+    assert _names(disc)[2] is None
+    # renaming a title to its own name is not a collision
+    assert _invoke(tmp_path, ["--set", "1", "Episode One"]).exit_code == 0  # type: ignore[attr-defined]
+
+
+def test_two_prompted_titles_given_one_name_are_refused(tmp_path: Path) -> None:
+    disc = _setup(tmp_path)
+    kept = [t.ix for t in Titles.model_validate_json(
+        (disc / "titles.json").read_text(encoding="utf-8")).titles if t.kept]
+    answers = ["Same", "Same"] + [""] * (len(kept) - 2)
+    result = _invoke(tmp_path, [], stdin="\n".join(answers) + "\n")
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    assert "error: " in result.output  # type: ignore[attr-defined]
+    assert set(_names(disc).values()) == {None}

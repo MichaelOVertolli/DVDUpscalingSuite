@@ -112,6 +112,14 @@ class TitleDir:
         return self.path / "video.mkv"
 
     @property
+    def hevc_partial(self) -> Path:
+        return self.path / "video.partial.hevc"
+
+    @property
+    def video_partial(self) -> Path:
+        return self.path / "video.partial.mkv"
+
+    @property
     def manifest(self) -> Path:
         return self.path / "manifest.json"
 

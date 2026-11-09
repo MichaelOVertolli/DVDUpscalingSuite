@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from dvdup.cli import app
 from dvdup.errors import NeedsHumanError
-from dvdup.models import TitleInfo, Titles, dump_model
+from dvdup.models import Recipe, TitleInfo, Titles, dump_model
 from dvdup.stages import run as run_mod
 
 DISC = "0123456789abcdef"
@@ -78,3 +78,64 @@ def test_all_titles_done_exits_0(tmp_path: Path, calls: list[tuple[str, int]]) -
     result = _invoke(tmp_path)
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
     assert [n for s, n in calls if s == "qc_title"] == [1, 3]
+
+
+def test_a_bad_recipe_or_a_missing_file_fails_one_title_and_the_summary_prints(
+        tmp_path: Path, calls: list[tuple[str, int]], monkeypatch: pytest.MonkeyPatch) -> None:
+    def filter_title(ctx, disc_id, n, **kw):  # type: ignore[no-untyped-def]
+        calls.append(("filter_title", n))
+        if n == 1:
+            Recipe.model_validate_json('{"schema": 1}')  # a hand-edited recipe gone wrong
+        if n == 3:
+            raise FileNotFoundError(2, "No such file or directory", "script.vpy")
+
+    monkeypatch.setattr(run_mod, "filter_title", filter_title)
+    _disc(tmp_path, {1: "One", 3: "Three", 4: "Four"})
+    result = _invoke(tmp_path)
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    out = result.output  # type: ignore[attr-defined]
+    lines = {ln.split()[1]: ln for ln in out.splitlines() if ln.startswith("title ")
+             and ln.split()[1].isdigit()}
+    assert sorted(lines) == ["1", "3", "4"], out
+    assert "failed" in lines["1"] and "validation error" in lines["1"]
+    assert "failed" in lines["3"] and "script.vpy" in lines["3"]
+    assert "done" in lines["4"]
+    assert ("qc_title", 4) in calls
+
+
+def _cli(tmp_path: Path, *args: str) -> object:
+    return CliRunner().invoke(app, ["--work", str(tmp_path / "work"), "--out",
+                                    str(tmp_path / "out"), *args])
+
+
+@pytest.mark.parametrize("stage", ["filter", "encode", "mux", "qc"])
+def test_a_missing_recipe_is_an_error_line(tmp_path: Path, stage: str) -> None:
+    _disc(tmp_path, {1: "One"})
+    result = _cli(tmp_path, stage, DISC, "--title", "1")
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    out = result.output  # type: ignore[attr-defined]
+    assert "error: " in out and "recipe.json does not exist" in out and "classify" in out
+
+
+def test_an_invalid_hand_edited_recipe_is_an_error_line(tmp_path: Path) -> None:
+    from tests.helpers import recipe_dict
+
+    _disc(tmp_path, {1: "One"})
+    bad = recipe_dict(**{"plan.crop": [0, 0, 3, 0]})
+    path = tmp_path / "work" / DISC / "titles" / "1" / "recipe.json"
+    path.parent.mkdir(parents=True)
+    import json
+
+    path.write_text(json.dumps(bad), encoding="utf-8")
+    result = _cli(tmp_path, "filter", DISC, "--title", "1")
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    out = result.output  # type: ignore[attr-defined]
+    assert "error: " in out and "even" in out and "Traceback" not in out
+
+
+def test_an_unknown_title_number_is_an_error_line(tmp_path: Path) -> None:
+    _disc(tmp_path, {1: "One"})
+    result = _cli(tmp_path, "demux", DISC, "--title", "7")
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    out = result.output  # type: ignore[attr-defined]
+    assert "error: " in out and "title 7" in out and "titles.json" in out

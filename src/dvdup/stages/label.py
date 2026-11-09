@@ -18,6 +18,18 @@ def describe(ix: int, duration_s: float, chapters: int, angles: int, name: str |
             f"{f'  {angles} angles' if angles > 1 else ''}  name: {name or '-'}")
 
 
+def _refuse_collisions(disc_id: str, names: dict[int, str | None],
+                       changed: dict[int, str]) -> None:
+    """Two kept titles of one disc may not share an output name (case-insensitively: one file
+    on Windows), or the second mux would overwrite the first."""
+    for ix in sorted(changed):
+        other = next((j for j, name in sorted(names.items())
+                      if j != ix and name and name.casefold() == changed[ix].casefold()), None)
+        if other is not None:
+            raise DvdupError(f"title {ix}: the name {changed[ix]!r} is already used by title "
+                             f"{other} of disc {disc_id}; output names must differ")
+
+
 def label(ctx: Context, disc_id: str, sets: dict[int, str],
           ask: Callable[[str, str], str] | None) -> dict[int, str]:
     """Apply `sets` (title -> raw name); when `ask` is given, prompt for each kept title
@@ -38,6 +50,8 @@ def label(ctx: Context, disc_id: str, sets: dict[int, str],
                          t.output_name or "").strip()
             if answer:
                 changed[t.ix] = safe_name(answer)
+    _refuse_collisions(disc_id, {t.ix: changed.get(t.ix, t.output_name)
+                                 for t in titles.titles if t.kept}, changed)
     for ix, name in changed.items():
         by_ix[ix].output_name = name
         recipe_path = ctx.disc(disc_id).title(ix).recipe

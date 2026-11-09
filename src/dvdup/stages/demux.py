@@ -69,6 +69,9 @@ def track_list(runner: ToolRunner, mkv: Path, log: CallLog | None = None) -> lis
     out = []
     for t in data.get("tracks", []):
         p = t.get("properties", {})
+        if "id" not in t or "type" not in t:
+            missing = "'id'" if "id" not in t else "'type'"
+            raise DvdupError(f"mkvmerge -J {mkv}: a track has no {missing} key")
         out.append(TrackInfo(id=int(t["id"]), type=t["type"], codec=str(t.get("codec", "")),
                              codec_id=str(p.get("codec_id", "")),
                              lang=str(p.get("language", "und")),
@@ -97,8 +100,12 @@ def _attempt(ctx: Context, input_args: list[str], maps: list[str],
         md5_dir.mkdir(parents=True, exist_ok=True)
         md5_in[i] = md5_dir / f"lpcm-{i}{tag}.in.md5"
         argv += ["-map", f"0:a:{i}", "-c:a", "pcm_s32le", "-f", "md5", str(md5_in[i])]
-    ctx.runner.run("ffmpeg", argv, log=log)
-    return Attempt(out, probe_duration(ctx.runner, out, log), md5_in)
+    try:
+        ctx.runner.run("ffmpeg", argv, log=log)
+        return Attempt(out, probe_duration(ctx.runner, out, log), md5_in)
+    except BaseException:
+        out.unlink(missing_ok=True)  # never leave a partial source behind
+        raise
 
 
 def remux(ctx: Context, input_args: list[str], title: TitleDir, log: CallLog, *,

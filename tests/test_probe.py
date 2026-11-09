@@ -112,3 +112,13 @@ def test_multi_angle_is_kept_for_review() -> None:
 def test_lsdvd_text_must_be_the_dict_literal(tmp_path: Path) -> None:
     with pytest.raises(Exception, match="lsdvd"):
         parse_lsdvd("garbage")
+
+
+def test_a_track_without_its_length_is_a_clear_error() -> None:
+    from dvdup.errors import DvdupError
+
+    data = parse_lsdvd("lsdvd = {'track': [{'ix': 1, 'fps': 29.97}]}")
+    with pytest.raises(Exception) as info:
+        classify_titles(data, too_short_s=60.0)
+    assert isinstance(info.value, DvdupError), repr(info.value)
+    assert "lsdvd" in str(info.value) and "'length'" in str(info.value)
