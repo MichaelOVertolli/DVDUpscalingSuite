@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import struct
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from dvdup.context import Context
 from dvdup.errors import DvdupError
-from dvdup.stages.ingest import check_iso_size, count_scrambled, css_key_source
+from dvdup.stages.ingest import check_iso_size, count_scrambled, css_key_source, ingest
+from tests.fakes import FakeRunner, ok
+from tests.iso9660 import build_iso
 
 
 def _iso(tmp_path: Path, volume_sectors: int, extra: bytes) -> Path:
@@ -55,3 +59,49 @@ def test_css_log_sources() -> None:
     assert css_key_source("libdvdcss debug: no keys\n") == "unscrambled"
     with pytest.raises(DvdupError, match="Error cracking"):
         css_key_source("libdvdcss error: Error cracking CSS key for title 3\n")
+
+
+def test_windows_rip_mapfile_beside_the_raw_iso_is_checked(tmp_path: Path) -> None:
+    # rip_disc.ps1 writes <stem>.raw.iso next to <stem>.map (not <stem>.raw.map)
+    iso = _iso(tmp_path, 20, b"").rename(tmp_path / "X.raw.iso")
+    (tmp_path / "X.map").write_text("# Mapfile\n0x00000000 +\n0x00000000 0x00008000 +\n"
+                                    "0x00008000 0x00000800 -\n0x00008800 0x00001000 +\n",
+                                    encoding="utf-8")
+    ctx = Context(work=tmp_path / "work", out=tmp_path / "out", runner=FakeRunner())
+    with pytest.raises(DvdupError, match="2048 bytes were never rescued"):
+        ingest(ctx, iso)
+
+
+DISC_FILES = {"VIDEO_TS.IFO": b"DVDVIDEO-VMG" + bytes(500), "VIDEO_TS.BUP": b"DVDVIDEO-VMG",
+              "VTS_01_0.IFO": b"DVDVIDEO-VTS" + bytes(300), "VTS_01_1.VOB": bytes(2048)}
+
+
+def _dvdbackup() -> FakeRunner:
+    """dvdbackup -M -i ISO -o OUT -n NAME -> OUT/NAME/VIDEO_TS with the disc's files."""
+    def handler(tool: str, args: list[str], stdout: Path | None) -> Any:
+        if tool != "dvdbackup":
+            return None
+        vts = Path(args[args.index("-o") + 1]) / args[args.index("-n") + 1] / "VIDEO_TS"
+        vts.mkdir(parents=True)
+        for name, data in DISC_FILES.items():
+            (vts / name).write_bytes(data)
+        return ok(args)
+
+    return FakeRunner(handler)
+
+
+def test_reingesting_an_iso_returns_before_dvdbackup(tmp_path: Path) -> None:
+    from dvdup.stages.ingest import compute_disc_id
+
+    plain = tmp_path / "plain" / "VIDEO_TS"
+    plain.mkdir(parents=True)
+    for name, data in DISC_FILES.items():
+        (plain / name).write_bytes(data)
+    iso = build_iso(tmp_path / "disc.iso", DISC_FILES)
+    runner = _dvdbackup()
+    ctx = Context(work=tmp_path / "work", out=tmp_path / "out", runner=runner)
+    first = ingest(ctx, iso)
+    assert first == compute_disc_id(plain)
+    assert ingest(ctx, iso) == first
+    assert len(runner.calls_of("dvdbackup")) == 1
+    assert list((tmp_path / "work" / "_incoming").iterdir()) == []

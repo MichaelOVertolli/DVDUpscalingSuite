@@ -13,6 +13,7 @@ import shutil
 import struct
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from dvdup import __version__
 from dvdup.context import Context, timestamp
@@ -29,19 +30,73 @@ LABEL_OFFSET = 32808
 LABEL_LEN = 32
 
 
+def _disc_id_of(ifos: list[tuple[str, bytes]]) -> str:
+    h = hashlib.sha256()
+    for name, data in sorted(ifos, key=lambda f: f[0]):
+        h.update(f"{name}\n{len(data)}\n".encode())
+        h.update(data)
+    return h.hexdigest()[:16]
+
+
 def compute_disc_id(video_ts: Path) -> str:
     """First 16 hex of sha256 over the VIDEO_TS/*.IFO files sorted by name, each prefixed with
     its name and length. IFOs are never CSS-scrambled, so the id is stable across rips."""
-    ifos = sorted((p for p in video_ts.iterdir() if p.is_file() and p.name.upper().endswith(".IFO")),
-                  key=lambda p: p.name.upper())
+    ifos = [(p.name.upper(), p.read_bytes()) for p in video_ts.iterdir()
+            if p.is_file() and p.name.upper().endswith(".IFO")]
     if not ifos:
         raise DvdupError(f"no .IFO files in {video_ts}")
-    h = hashlib.sha256()
-    for p in ifos:
-        data = p.read_bytes()
-        h.update(f"{p.name.upper()}\n{len(data)}\n".encode())
-        h.update(data)
-    return h.hexdigest()[:16]
+    return _disc_id_of(ifos)
+
+
+def _iso_dir(fh: BinaryIO, extent: int, size: int) -> list[tuple[str, int, int, bool]]:
+    """ISO 9660 directory records -> (name, extent, size, is_dir); '.' and '..' skipped."""
+    out = []
+    fh.seek(extent * SECTOR)
+    data = fh.read(size)
+    pos = 0
+    while pos < len(data):
+        length = data[pos]
+        if length == 0:  # records never cross a sector: skip to the next one
+            pos = (pos // SECTOR + 1) * SECTOR
+            continue
+        rec = data[pos:pos + length]
+        name_len = rec[32]
+        raw = rec[33:33 + name_len]
+        if raw not in (b"\x00", b"\x01"):
+            name = raw.decode("ascii", errors="replace").split(";", 1)[0].upper()
+            out.append((name, struct.unpack_from("<I", rec, 2)[0],
+                        struct.unpack_from("<I", rec, 10)[0], bool(rec[25] & 2)))
+        pos += length
+    return out
+
+
+def iso_disc_id(iso: Path) -> str | None:
+    """The disc id read from the image's own ISO 9660 VIDEO_TS/*.IFO files, with no decryption
+    (IFOs are never scrambled), so a disc already ingested is found before the sha256, dvdbackup
+    and the scrambled-sector scan. None when the image has no readable ISO 9660 VIDEO_TS."""
+    try:
+        with iso.open("rb") as fh:
+            fh.seek(PVD_OFFSET)
+            pvd = fh.read(SECTOR)
+            if len(pvd) < 190 or pvd[1:6] != b"CD001":
+                return None
+            root = pvd[156:190]
+            entries = _iso_dir(fh, struct.unpack_from("<I", root, 2)[0],
+                               struct.unpack_from("<I", root, 10)[0])
+            vts = next((e for e in entries if e[0] == "VIDEO_TS" and e[3]), None)
+            if vts is None:
+                return None
+            ifos = []
+            for name, extent, size, is_dir in _iso_dir(fh, vts[1], vts[2]):
+                if not is_dir and name.endswith(".IFO"):
+                    fh.seek(extent * SECTOR)
+                    data = fh.read(size)
+                    if len(data) != size:
+                        return None
+                    ifos.append((name, data))
+    except (OSError, struct.error, IndexError):
+        return None
+    return _disc_id_of(ifos) if ifos else None
 
 
 def volume_label(iso: Path) -> str | None:
@@ -112,11 +167,28 @@ def _ddrescue_unrecovered(mapfile: Path) -> int:
     return bad
 
 
+def sibling_mapfiles(iso: Path) -> list[Path]:
+    """ddrescue mapfiles that may sit beside `iso`: `<name>.map` for `X.iso`, and also `X.map`
+    for `X.raw.iso` (the name scripts/windows/rip_disc.ps1 writes)."""
+    maps = [iso.with_suffix(".map")]
+    if iso.name.lower().endswith(".raw.iso"):
+        maps.append(iso.with_name(iso.name[:-len(".raw.iso")] + ".map"))
+    return maps
+
+
 def _find_video_ts(root: Path) -> Path:
     for p in [root, *sorted(root.rglob("*"))]:
         if p.is_dir() and p.name.upper() == "VIDEO_TS" and (p / "VIDEO_TS.IFO").exists():
             return p
     raise DvdupError(f"no VIDEO_TS/VIDEO_TS.IFO under {root}")
+
+
+def _already_ingested(ctx: Context, disc_id: str, incoming: Path) -> bool:
+    if ctx.force or not ctx.disc(disc_id).video_ts.exists():
+        return False
+    ctx.say(f"disc {disc_id} is already ingested; --force re-copies it")
+    shutil.rmtree(incoming)
+    return True
 
 
 def ingest(ctx: Context, source: Path, *, css_keys: Path | None = None,
@@ -140,19 +212,30 @@ def ingest(ctx: Context, source: Path, *, css_keys: Path | None = None,
     elif source.is_file():
         iso = source
         facts["input_kind"] = "iso"
-        sibling_map = source.with_suffix(".map")
-        if sibling_map.exists():
+        for sibling_map in sibling_mapfiles(source):
+            if not sibling_map.exists():
+                continue
             bad = _ddrescue_unrecovered(sibling_map)
             facts["ddrescue_unrecovered_bytes"] = bad
             if bad:
                 raise DvdupError(f"{sibling_map}: {bad} bytes were never rescued")
+            break
     elif source.is_dir():
         facts["input_kind"] = "directory"
     else:
         raise DvdupError(f"{source}: not a device, an ISO file or a directory")
 
+    # The disc id first (from the IFOs, which are never scrambled): a disc already in --work
+    # returns here, before the sha256, dvdbackup and the scrambled-sector scan.
     if iso is not None:
         size, pvd, zeros = check_iso_size(iso)
+        early_id = iso_disc_id(iso)
+    else:
+        early_id = compute_disc_id(_find_video_ts(source))
+    if early_id is not None and _already_ingested(ctx, early_id, incoming):
+        return early_id
+
+    if iso is not None:
         facts.update(iso_bytes=size, iso_pvd_bytes=pvd, iso_trailing_zero_sectors=zeros,
                      iso_sha256=sha256_file(iso))
         vol = volume_label(iso)
@@ -179,14 +262,12 @@ def ingest(ctx: Context, source: Path, *, css_keys: Path | None = None,
                          "decryption failed (dvdbackup can exit 0 with scrambled output)")
 
     disc_id = compute_disc_id(video_ts)
+    if _already_ingested(ctx, disc_id, incoming):
+        return disc_id
     disc = ctx.disc(disc_id)
     disc.path.mkdir(parents=True, exist_ok=True)
     target = ensure_inside(disc.video_ts, disc.path)
     if target.exists():
-        if not ctx.force:
-            ctx.say(f"disc {disc_id} is already ingested; --force re-copies it")
-            shutil.rmtree(incoming)
-            return disc_id
         shutil.rmtree(target)
     if facts["input_kind"] == "directory":
         shutil.copytree(video_ts, target)
