@@ -5,6 +5,7 @@ the dvdup package, so it is loaded from its file path here.
 """
 
 import importlib.util
+import json
 import struct
 import sys
 from pathlib import Path
@@ -403,6 +404,62 @@ def test_plan_key_copy_reports_a_differing_key_as_a_conflict_and_never_copies_it
         conflicts=(key,),
         extra=("DISC-2000102812240400-0000000000/1",),
     )
+
+
+# --- copy-keys CLI ----------------------------------------------------------------------------
+
+
+def _copy_keys_argv(tmp_path: Path, keys: dict[str, object]) -> list[str]:
+    """An empty libdvdcss cache dir (what an unscrambled disc leaves) and its auth-run JSON."""
+    cache_root = tmp_path / "cache"
+    (cache_root / "MY_DISC-2000102812240400-").mkdir(parents=True)
+    keys_json = tmp_path / "keys-1.json"
+    keys_json.write_text(json.dumps(keys), encoding="utf-8")
+    return [
+        "copy-keys",
+        "--cache-root", str(cache_root),
+        "--cache-dir", "MY_DISC-2000102812240400-",
+        "--dest", str(tmp_path / "MY_DISC.dvdcss"),
+        "--image-dirname", "MY_DISC-2000102812240400-0000000000",
+        "--keys-json", str(keys_json),
+    ]  # fmt: skip
+
+
+def test_copy_keys_skips_an_unscrambled_disc_with_no_key_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = _copy_keys_argv(tmp_path, {"scrambled": False, "key_files": 0, "vobs": []})
+
+    code = riplib.main(argv)
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "copy": [],
+        "identical": [],
+        "conflicts": [],
+        "extra": [],
+        "key_files": 0,
+        "dest": None,
+        "skipped": "unscrambled",
+    }
+    assert not (tmp_path / "MY_DISC.dvdcss").exists()
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [{"scrambled": True, "key_files": 0, "vobs": []}, {"key_files": 0, "vobs": []}],
+    ids=["scrambled", "scrambled-field-missing"],
+)
+def test_copy_keys_fails_a_scrambled_disc_with_no_key_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], keys: dict[str, object]
+) -> None:
+    argv = _copy_keys_argv(tmp_path, keys)
+
+    code = riplib.main(argv)
+
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / "MY_DISC.dvdcss").exists()
 
 
 # --- summarize_prior / summarize_idet --------------------------------------------------------

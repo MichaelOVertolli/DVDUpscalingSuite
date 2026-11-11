@@ -18,7 +18,8 @@ unrescued, re-authenticate and ddrescue -b 2048 -r3 on the same mapfile; then th
 non-rescued bytes in the mapfile; image size >= PVD size, with every sector past the PVD volume all
 zero, as drive-capacity padding; last PVD sector non-zero; .rip.json gates records
 trailing_zero_sectors); then archive the key cache under its image name (never overwriting a
-differing file) and write .rip.json.
+differing file) and write .rip.json. A disc that is not CSS-scrambled has no title keys, so it gets
+no .dvdcss folder (.rip.json keys.archived records skipped: unscrambled).
 Exit 1 names the failed gate. The disc must stay in the drive, and the drive connected, from
 authentication to the end of imaging. Nothing in a completed set is deleted or overwritten.
 
@@ -250,15 +251,23 @@ if ($gatesCode -ne 0) {
 
 # --- 6. archive the key cache under its image name ----------------------------------------------
 $copyJson = Invoke-DvdupPy $tools.uv 'riplib.py' @('copy-keys', '--cache-root', $auth.Keys.cache_root,
-    '--cache-dir', $auth.Keys.cache_dir, '--dest', $keysDest, '--image-dirname', $pvd.image_cache_dirname)
+    '--cache-dir', $auth.Keys.cache_dir, '--dest', $keysDest, '--image-dirname', $pvd.image_cache_dirname,
+    '--keys-json', $auth.File)
 $copyCode = $LASTEXITCODE
-$copy = $copyJson | ConvertFrom-Json
+$copy = $(if ($copyJson) { $copyJson | ConvertFrom-Json } else { $null })
 $script:rip.keys.original_cache_dir = $auth.Keys.cache_dir
 $script:rip.keys.archived = $copy
 if ($copyCode -ne 0) {
-    Stop-Rip 'keys' "archived key files differ from this disc's keys, left untouched: $($copy.conflicts -join ', ')"
+    if ($copy -and $copy.conflicts -and @($copy.conflicts).Count -gt 0) {
+        Stop-Rip 'keys' "archived key files differ from this disc's keys, left untouched: $($copy.conflicts -join ', ')"
+    }
+    Stop-Rip 'keys' "copy-keys failed (exit $copyCode); see the riplib.py error above"
 }
-Write-Host ("keys: {0} copied, {1} identical, {2} extra -> {3}" -f $copy.copy.Count, $copy.identical.Count, $copy.extra.Count, $keysDest)
+if ($copy.skipped) {
+    Write-Host 'keys: disc is not CSS-scrambled; no title keys to archive'
+} else {
+    Write-Host ("keys: {0} copied, {1} identical, {2} extra -> {3}" -f $copy.copy.Count, $copy.identical.Count, $copy.extra.Count, $keysDest)
+}
 
 # --- tools and timings, then done ---------------------------------------------------------------
 $script:rip.tools = [ordered]@{

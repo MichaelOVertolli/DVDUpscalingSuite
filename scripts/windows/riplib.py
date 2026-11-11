@@ -484,9 +484,18 @@ def _cmd_copy_keys(args: argparse.Namespace) -> int:
     # The archived set is the title-key files plus original-cache-dir.txt. libdvdcss's
     # CACHEDIR.TAG is not a key file and is not archived (libdvdcss writes a fresh one anyway).
     cache_root, dest = Path(args.cache_root), Path(args.dest)
+    # An unscrambled disc has no title keys: when the auth run says "scrambled": false, nothing is
+    # archived. A missing field counts as scrambled.
     keys = _tree(cache_root / args.cache_dir)
     if not keys:
-        raise ValueError(f"no key files in {cache_root / args.cache_dir}")
+        auth: dict[str, object] = {}
+        if args.keys_json:
+            auth = json.loads(Path(args.keys_json).read_text(encoding="utf-8"))
+        if auth.get("scrambled", True) is not False:
+            raise ValueError(f"no key files in {cache_root / args.cache_dir}")
+        empty = KeyCopyPlan(copy=(), identical=(), conflicts=(), extra=())
+        _print_json({**asdict(empty), "key_files": 0, "dest": None, "skipped": "unscrambled"})
+        return 0
     source = {f"{args.image_dirname}/{name}": data for name, data in keys.items()}
     source["original-cache-dir.txt"] = f"{args.cache_dir}\n".encode()
     plan = plan_key_copy(source, _tree(dest))
@@ -574,6 +583,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--cache-dir", required=True, help="the <label>-<serial>-<diskkey> subdirectory")
     p.add_argument("--dest", required=True, help="<stem>.dvdcss")
     p.add_argument("--image-dirname", required=True)
+    p.add_argument("--keys-json", help="dvdcss_keys.py output; scrambled: false allows no keys")
     p.set_defaults(func=_cmd_copy_keys)
 
     p = sub.add_parser("triage", help="pre-rip triage verdict; prints one line")
