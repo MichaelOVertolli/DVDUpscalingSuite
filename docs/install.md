@@ -215,6 +215,9 @@ Running the script again on the same disc:
 
 The key copy never overwrites a file that differs from the one it would write.
 
+A disc that is not CSS-scrambled has no title keys, so its set has no `<stem>.dvdcss` folder, and
+`dvdup ingest` needs no `--css-keys` for it.
+
 ### Ingest the image into the container
 
 The container can only see the work directory (`./work` by default, mounted at `/work`), so copy

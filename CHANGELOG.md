@@ -86,6 +86,11 @@ These came from the pre-release review.
   rate it was shot at, and `design.md` section 8 is marked as a record of decisions made when the
   sketch was written.
 
+### Fixed
+
+- `rip_disc.ps1` no longer fails gate `keys` on a disc that is not CSS-scrambled: it archives no
+  title keys, prints that the disc is unscrambled, and marks the rip complete.
+
 ### Known limitations
 
 - **The classifier is calibrated on 7 titles from 5 discs and is unverified on a wider corpus.**
