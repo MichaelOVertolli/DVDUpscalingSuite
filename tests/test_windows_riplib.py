@@ -13,6 +13,8 @@ from types import ModuleType
 
 import pytest
 
+from tests.udf import write_udf_image
+
 _RIPLIB_PATH = Path(__file__).resolve().parents[1] / "scripts" / "windows" / "riplib.py"
 
 
@@ -336,6 +338,124 @@ def test_scan_tail_finds_nothing_past_the_end_of_an_exact_or_short_image(
 
     assert riplib.scan_tail(image, volume_sectors * 2048) == riplib.Tail(
         sectors=0, zero_sectors=0, first_nonzero_sector=None
+    )
+
+
+# --- udf_partition_end / the last_sector gate past the UDF partition ---------------------------
+
+# A synthetic disc whose UDF partition is sectors 260..299, so it ends (one past) at sector 300.
+# Sector 16 stands in for the volume's other data.
+PARTITION_START, PARTITION_LENGTH = 260, 40
+UDF_END = PARTITION_START + PARTITION_LENGTH
+SLACK_UNEXPLAINED = (
+    "last_sector: the image's last PVD sector is all zero and the UDF partition "
+    "(last sector 299) does not explain it"
+)
+
+
+def _udf_image(tmp_path: Path, *, sectors: int, nonzero: list[int], avdp: bool = True) -> Path:
+    return write_udf_image(
+        tmp_path / "disc.raw.iso",
+        sectors=sectors,
+        partition_start=PARTITION_START,
+        partition_length=PARTITION_LENGTH,
+        nonzero=nonzero,
+        avdp=avdp,
+    )
+
+
+def _gates(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], image: Path, pvd_sectors: int
+) -> tuple[int, dict[str, object]]:
+    """Run the gates CLI on ``image`` with a complete mapfile; the exit code and the JSON fields the
+    last_sector gate is about (a field the CLI does not print shows as ``"<absent>"``)."""
+    mapfile = tmp_path / "disc.map"
+    mapfile.write_text(f"0x0 +\n0x0 {image.stat().st_size:#x} +\n", encoding="utf-8")
+    argv = [
+        "gates",
+        "--iso", str(image),
+        "--map", str(mapfile),
+        "--pvd-bytes", str(pvd_sectors * 2048),
+    ]  # fmt: skip
+
+    code = riplib.main(argv)
+
+    out = json.loads(capsys.readouterr().out)
+    keys = ("ok", "failures", "udf_partition_end", "volume_slack_sectors")
+    return code, {key: out.get(key, "<absent>") for key in keys}
+
+
+def test_udf_partition_end_is_one_past_the_partitions_last_sector(tmp_path: Path) -> None:
+    image = _udf_image(tmp_path, sectors=UDF_END, nonzero=[16])
+
+    assert riplib.udf_partition_end(image) == UDF_END
+
+
+def test_udf_partition_end_is_none_without_an_anchor_at_sector_256(tmp_path: Path) -> None:
+    image = _udf_image(tmp_path, sectors=UDF_END, nonzero=[16], avdp=False)
+
+    assert riplib.udf_partition_end(image) is None
+
+
+def test_gates_pass_a_blank_last_volume_sector_just_past_the_udf_partition(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The PVD volume is one sector longer than the UDF partition; two zero sectors of padding follow.
+    image = _udf_image(tmp_path, sectors=UDF_END + 3, nonzero=[16, UDF_END - 1])
+
+    assert _gates(tmp_path, capsys, image, pvd_sectors=UDF_END + 1) == (
+        0,
+        {"ok": True, "failures": [], "udf_partition_end": UDF_END, "volume_slack_sectors": 1},
+    )
+
+
+def test_gates_fail_a_blank_last_volume_sector_when_the_partitions_last_sector_is_blank_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A truncated read: the partition's last sector came back zero as well.
+    image = _udf_image(tmp_path, sectors=UDF_END + 1, nonzero=[16])
+
+    assert _gates(tmp_path, capsys, image, pvd_sectors=UDF_END + 1) == (
+        1,
+        {
+            "ok": False,
+            "failures": [SLACK_UNEXPLAINED],
+            "udf_partition_end": UDF_END,
+            "volume_slack_sectors": 1,
+        },
+    )
+
+
+def test_gates_fail_a_blank_last_volume_sector_without_a_udf_anchor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    image = _udf_image(tmp_path, sectors=UDF_END + 1, nonzero=[16, UDF_END - 1], avdp=False)
+
+    assert _gates(tmp_path, capsys, image, pvd_sectors=UDF_END + 1) == (
+        1,
+        {
+            "ok": False,
+            "failures": ["last_sector: the image's last PVD sector is missing or all zero"],
+            "udf_partition_end": None,
+            "volume_slack_sectors": 0,
+        },
+    )
+
+
+def test_gates_fail_a_non_zero_sector_inside_the_volume_slack(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Three slack sectors (300..302); the middle one holds data, the last PVD sector is blank.
+    image = _udf_image(tmp_path, sectors=UDF_END + 3, nonzero=[16, UDF_END - 1, UDF_END + 1])
+
+    assert _gates(tmp_path, capsys, image, pvd_sectors=UDF_END + 3) == (
+        1,
+        {
+            "ok": False,
+            "failures": [SLACK_UNEXPLAINED],
+            "udf_partition_end": UDF_END,
+            "volume_slack_sectors": 2,
+        },
     )
 
 

@@ -16,9 +16,10 @@ refuse a mismatched or completed set (an existing matching .raw.iso + .map is re
 and cache every title key (dvdcss_keys.py), then immediately ddrescue -b 2048 -n; if anything is
 unrescued, re-authenticate and ddrescue -b 2048 -r3 on the same mapfile; then the gates (zero
 non-rescued bytes in the mapfile; image size >= PVD size, with every sector past the PVD volume all
-zero, as drive-capacity padding; last PVD sector non-zero; .rip.json gates records
-trailing_zero_sectors); then archive the key cache under its image name (never overwriting a
-differing file) and write .rip.json. A disc that is not CSS-scrambled has no title keys, so it gets
+zero, as drive-capacity padding; last PVD sector non-zero, or all zero only as blank slack after
+the UDF partition's non-zero last sector; .rip.json gates records trailing_zero_sectors,
+udf_partition_end and volume_slack_sectors); then archive the key cache under its image name
+(never overwriting a differing file) and write .rip.json. A disc that is not CSS-scrambled has no title keys, so it gets
 no .dvdcss folder (.rip.json keys.archived records skipped: unscrambled).
 Exit 1 names the failed gate. The disc must stay in the drive, and the drive connected, from
 authentication to the end of imaging. Nothing in a completed set is deleted or overwritten.

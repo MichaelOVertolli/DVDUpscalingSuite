@@ -203,6 +203,9 @@ def rip_gates(
     pvd_bytes: int,
     last_sector_nonzero: bool,
     first_nonzero_trailing_sector: int | None,
+    udf_partition_end: int | None = None,
+    udf_last_sector_nonzero: bool = False,
+    volume_slack_sectors: int = 0,
 ) -> list[str]:
     """The final rip gates; returns one ``"<gate>: <detail>"`` line per failed gate.
 
@@ -210,6 +213,13 @@ def rip_gates(
     report a capacity a few sectors beyond the volume and return zeros there (a test disc, 2026-11-03:
     16 zero sectors after the UDF anchor in the volume's last sector). Any non-zero byte there
     fails, named by ``first_nonzero_trailing_sector`` (absolute sector number; see `scan_tail`).
+
+    The PVD volume's last sector must hold data, unless the volume is declared longer than its UDF
+    partition and that slack is blank (a 1997 disc, 2026-12-21: one zero sector after the
+    partition). Then it passes only if ``udf_partition_end`` (one past the partition's last sector,
+    see `udf_partition_end`) is known and inside the volume, the partition's last sector is non-zero
+    (``udf_last_sector_nonzero``), and all ``volume_slack_sectors`` from there to the volume's end
+    are zero (see `count_zero_sectors`).
     """
     failures = [f"{key}: {totals[key]} B not rescued" for key in UNRESCUED if totals[key]]
     if file_bytes < pvd_bytes:
@@ -220,7 +230,18 @@ def rip_gates(
             f"({pvd_bytes // SECTOR} sectors) is not all zero"
         )
     if not last_sector_nonzero:
-        failures.append("last_sector: the image's last PVD sector is missing or all zero")
+        pvd_sectors = pvd_bytes // SECTOR
+        if udf_partition_end is None:
+            failures.append("last_sector: the image's last PVD sector is missing or all zero")
+        elif not (
+            udf_partition_end < pvd_sectors
+            and udf_last_sector_nonzero
+            and volume_slack_sectors == pvd_sectors - udf_partition_end
+        ):
+            failures.append(
+                "last_sector: the image's last PVD sector is all zero and the UDF partition "
+                f"(last sector {udf_partition_end - 1}) does not explain it"
+            )
     return failures
 
 
@@ -251,6 +272,51 @@ def scan_tail(path: Path, volume_bytes: int) -> Tail:
             sectors += 1
             sector_no += 1
     return Tail(sectors=sectors, zero_sectors=zero_sectors, first_nonzero_sector=first_nonzero)
+
+
+# ECMA-167 descriptor tag identifiers (3/7.2.1) and the anchor's fixed location (3/8.4.2.1).
+UDF_AVDP_SECTOR = 256
+UDF_TAG_AVDP = 2
+UDF_TAG_PARTITION = 5
+UDF_TAG_TERMINATING = 8
+
+
+def udf_partition_end(path: Path) -> int | None:
+    """One past the last sector of an image's UDF partition, or None if it cannot be found.
+
+    Reads the Anchor Volume Descriptor Pointer at sector 256 (tag identifier: uint16 LE at byte 0),
+    takes its main volume descriptor sequence extent (length uint32 LE at byte 16, location at 20;
+    ECMA-167 3/10.2) and walks it to the first Partition Descriptor (3/10.5): partition starting
+    location uint32 LE at byte 188, length at 192. A Terminating Descriptor, the extent's end or a
+    short read stops the walk.
+    """
+    anchor = _read_sector(path, UDF_AVDP_SECTOR * SECTOR)
+    if len(anchor) < SECTOR or struct.unpack_from("<H", anchor, 0)[0] != UDF_TAG_AVDP:
+        return None
+    vds_length, vds_location = struct.unpack_from("<II", anchor, 16)
+    for sector_no in range(vds_location, vds_location + -(-vds_length // SECTOR)):
+        descriptor = _read_sector(path, sector_no * SECTOR)
+        if len(descriptor) < SECTOR:
+            return None
+        tag = struct.unpack_from("<H", descriptor, 0)[0]
+        if tag == UDF_TAG_TERMINATING:
+            return None
+        if tag == UDF_TAG_PARTITION:
+            start, length = struct.unpack_from("<II", descriptor, 188)
+            return int(start + length)
+    return None
+
+
+def count_zero_sectors(path: Path, start_sector: int, stop_sector: int) -> int:
+    """How many of the sectors ``start_sector .. stop_sector - 1`` are all zero (a missing or short
+    sector is not)."""
+    zero = 0
+    with path.open("rb") as f:
+        f.seek(start_sector * SECTOR)
+        for _ in range(start_sector, stop_sector):
+            chunk = f.read(SECTOR)
+            zero += len(chunk) == SECTOR and not any(chunk)
+    return zero
 
 
 @dataclass(frozen=True)
@@ -445,6 +511,19 @@ def _cmd_gates(args: argparse.Namespace) -> int:
     if args.pvd_bytes >= SECTOR and file_bytes >= args.pvd_bytes:
         last_sector_nonzero = any(_read_sector(iso, args.pvd_bytes - SECTOR))
     tail = scan_tail(iso, args.pvd_bytes)
+    # A blank last PVD sector may be slack past the UDF partition (see rip_gates).
+    udf_end = udf_partition_end(iso)
+    pvd_sectors = args.pvd_bytes // SECTOR
+    udf_last_sector_nonzero = False
+    volume_slack_sectors = 0
+    if (
+        file_bytes >= args.pvd_bytes
+        and not last_sector_nonzero
+        and udf_end is not None
+        and 0 < udf_end < pvd_sectors
+    ):
+        udf_last_sector_nonzero = any(_read_sector(iso, (udf_end - 1) * SECTOR))
+        volume_slack_sectors = count_zero_sectors(iso, udf_end, pvd_sectors)
     vobs: list[Vob] = []
     if args.keys_json:
         keys = json.loads(Path(args.keys_json).read_text(encoding="utf-8"))
@@ -455,6 +534,9 @@ def _cmd_gates(args: argparse.Namespace) -> int:
         pvd_bytes=args.pvd_bytes,
         last_sector_nonzero=last_sector_nonzero,
         first_nonzero_trailing_sector=tail.first_nonzero_sector,
+        udf_partition_end=udf_end,
+        udf_last_sector_nonzero=udf_last_sector_nonzero,
+        volume_slack_sectors=volume_slack_sectors,
     )
     _print_json(
         {
@@ -468,6 +550,8 @@ def _cmd_gates(args: argparse.Namespace) -> int:
             "trailing_sectors": tail.sectors,
             "trailing_zero_sectors": tail.zero_sectors,
             "first_nonzero_trailing_sector": tail.first_nonzero_sector,
+            "udf_partition_end": udf_end,
+            "volume_slack_sectors": volume_slack_sectors,
             "unrescued_vobs": unrescued_vobs(mapfile, vobs),
         }
     )
