@@ -16,6 +16,13 @@ volume is zero (some drives report a few extra sectors and return zeros). A non-
 volume means the file is not a clean image. Make the image again; on Windows, `rip_disc.ps1` runs
 the same gate and tells you which one failed.
 
+`rip_disc.ps1` also checks that the volume's last sector holds data (gate `last_sector`); an
+all-zero last sector usually means the end of the disc was not read. Some discs declare their volume
+a sector or so longer than the UDF partition that holds the files, and leave that slack blank. A
+blank last sector passes when the UDF partition ends before it, the partition's own last sector
+holds data, and every sector after it is zero; `.rip.json` then records `udf_partition_end` and
+`volume_slack_sectors`.
+
 ### Ingest: "CSS-scrambled sectors remain"
 
 `dvdbackup` can finish with exit status 0 and still leave scrambled data. `ingest` scans every VOB

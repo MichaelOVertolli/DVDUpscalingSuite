@@ -90,6 +90,9 @@ These came from the pre-release review.
 
 - `rip_disc.ps1` no longer fails gate `keys` on a disc that is not CSS-scrambled: it archives no
   title keys, prints that the disc is unscrambled, and marks the rip complete.
+- `rip_disc.ps1` no longer fails gate `last_sector` on a disc whose volume is declared longer than
+  its UDF partition: a blank last volume sector passes when it is zero slack after the partition's
+  non-zero last sector.
 
 ### Known limitations
 
