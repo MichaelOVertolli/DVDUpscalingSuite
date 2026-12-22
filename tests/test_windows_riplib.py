@@ -491,6 +491,136 @@ def test_unrescued_vobs_ignores_unrescued_blocks_outside_every_vob() -> None:
     assert riplib.unrescued_vobs(mapfile, VOBS) == []
 
 
+# --- unrescued_ranges / the unrescued CLI ------------------------------------------------------
+
+# A quick pass over a damaged disc: a bad block, a non-trimmed block, and a non-tried block at the
+# image end whose size is not a whole number of sectors (sectors 12..13, the last one partial).
+MAPFILE_PARTIAL = """\
+# Mapfile. Created by GNU ddrescue version 1.30
+# current_pos  current_status  current_pass
+0x00006000     ?               1
+#      pos        size  status
+0x00000000  0x00002000  +
+0x00002000  0x00001000  -
+0x00003000  0x00000800  +
+0x00003800  0x00001800  *
+0x00005000  0x00001000  +
+0x00006000  0x00000A00  ?
+"""
+
+
+def test_unrescued_ranges_lists_the_inclusive_sectors_of_every_block_not_rescued() -> None:
+    mapfile = riplib.parse_mapfile(MAPFILE_PARTIAL)
+
+    assert riplib.unrescued_ranges(mapfile) == [(4, 5), (7, 9), (12, 13)]
+
+
+def test_unrescued_ranges_is_empty_for_a_complete_rescue() -> None:
+    assert riplib.unrescued_ranges(riplib.parse_mapfile(MAPFILE_COMPLETE)) == []
+
+
+def test_unrescued_cli_prints_the_unrescued_bytes_and_sector_ranges(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mapfile = tmp_path / "disc.map"
+    mapfile.write_text(MAPFILE_PARTIAL, encoding="utf-8")
+
+    code = riplib.main(["unrescued", "--map", str(mapfile)])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "unrescued_bytes": 0x1000 + 0x1800 + 0xA00,
+        "unrescued_ranges": [[4, 5], [7, 9], [12, 13]],
+    }
+
+
+# --- key-failures CLI -------------------------------------------------------------------------
+
+
+def _key_failures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], keys: dict[str, str]
+) -> tuple[int, dict[str, object]]:
+    """Run key-failures on an auth-run JSON whose VOBs have the given key results (name -> key);
+    the exit code and the printed JSON."""
+    vobs = [
+        {"name": name, "lba": 1000 * i, "size": 0 if key == "empty" else 2048, "key": key}
+        for i, (name, key) in enumerate(keys.items(), start=1)
+    ]
+    keys_json = tmp_path / "keys-1.json"
+    keys_json.write_text(json.dumps({"scrambled": True, "vobs": vobs}), encoding="utf-8")
+
+    code = riplib.main(["key-failures", "--keys-json", str(keys_json)])
+
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_key_failures_tolerates_a_later_part_whose_title_sets_first_part_key_is_ok(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keys = {
+        "VIDEO_TS.VOB": "ok",
+        "VTS_06_0.VOB": "empty",
+        "VTS_06_1.VOB": "ok",
+        "VTS_06_3.VOB": "ok",
+        "VTS_06_4.VOB": "failed",
+        "VTS_06_5.VOB": "ok",
+    }
+
+    assert _key_failures(tmp_path, capsys, keys) == (
+        0,
+        {
+            "tolerable": True,
+            "failed_vobs": ["VTS_06_4.VOB"],
+            "reason": "each failed VOB is part 2-9 of a title set whose VTS_nn_1.VOB key is ok",
+        },
+    )
+
+
+def test_key_failures_tolerates_an_auth_run_with_no_failures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keys = {"VIDEO_TS.VOB": "ok", "VTS_01_0.VOB": "empty", "VTS_01_1.VOB": "ok"}
+
+    assert _key_failures(tmp_path, capsys, keys) == (
+        0,
+        {"tolerable": True, "failed_vobs": [], "reason": None},
+    )
+
+
+@pytest.mark.parametrize(
+    ("keys", "failed", "reason"),
+    [
+        (
+            {"VTS_06_0.VOB": "ok", "VTS_06_1.VOB": "failed", "VTS_06_2.VOB": "ok"},
+            ["VTS_06_1.VOB"],
+            "VTS_06_1.VOB is not part 2-9 of a title set",
+        ),
+        (
+            {"VTS_06_0.VOB": "failed", "VTS_06_1.VOB": "ok", "VTS_06_2.VOB": "ok"},
+            ["VTS_06_0.VOB"],
+            "VTS_06_0.VOB is not part 2-9 of a title set",
+        ),
+        (
+            {"VTS_05_1.VOB": "ok", "VTS_06_0.VOB": "ok", "VTS_06_4.VOB": "failed"},
+            ["VTS_06_4.VOB"],
+            "VTS_06_4.VOB: VTS_06_1.VOB has no ok key",
+        ),
+    ],
+    ids=["first-part", "menu-part", "no-first-part"],
+)
+def test_key_failures_refuses_a_failure_the_title_sets_first_part_key_does_not_cover(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    keys: dict[str, str],
+    failed: list[str],
+    reason: str,
+) -> None:
+    assert _key_failures(tmp_path, capsys, keys) == (
+        1,
+        {"tolerable": False, "failed_vobs": failed, "reason": reason},
+    )
+
+
 # --- plan_key_copy ---------------------------------------------------------------------------
 
 SOURCE_KEYS = {

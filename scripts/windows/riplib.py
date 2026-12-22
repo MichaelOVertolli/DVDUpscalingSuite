@@ -338,6 +338,19 @@ def unrescued_vobs(mapfile: Mapfile, vobs: Iterable[Vob]) -> list[str]:
     return hit
 
 
+def unrescued_ranges(mapfile: Mapfile) -> list[tuple[int, int]]:
+    """Inclusive 2048-byte sector ranges of every mapfile block ddrescue has not rescued.
+
+    One range per non-``+`` block, in mapfile order; a block that ends inside a sector (the image's
+    end) includes that partial sector.
+    """
+    return [
+        (block.pos // SECTOR, (block.pos + block.size - 1) // SECTOR)
+        for block in mapfile.blocks
+        if block.status != "+"
+    ]
+
+
 # --- key cache ---------------------------------------------------------------------------------
 
 
@@ -363,6 +376,42 @@ def plan_key_copy(source: Mapping[str, bytes], destination: Mapping[str, bytes])
         ),
         extra=tuple(sorted(k for k in destination if k not in source)),
     )
+
+
+@dataclass(frozen=True)
+class KeyFailures:
+    tolerable: bool
+    failed_vobs: tuple[str, ...]
+    reason: str | None
+
+
+_TITLE_PART = re.compile(r"VTS_(\d\d)_(\d)\.VOB")
+
+
+def key_failures(vobs: Iterable[Mapping[str, object]]) -> KeyFailures:
+    """Whether an auth run's failed key seeks (``dvdcss_keys.py`` ``vobs``, ``key: "failed"``) still
+    leave every title set decryptable, for a partial rip (``rip_disc.ps1 -AllowBadSectors``).
+
+    Tolerable only if every failed VOB is a title part ``VTS_nn_k.VOB`` with ``k >= 2`` whose title
+    set's ``VTS_nn_1.VOB`` key is ``ok``: the parts of a title set share one title key, and a key
+    seek on a later part fails when its first sector is unreadable. A failed menu VOB (``_0``,
+    ``VIDEO_TS.VOB``) or first part (``_1``) is not tolerable. ``reason`` names the first VOB that
+    breaks the rule (None when nothing failed).
+    """
+    vobs = list(vobs)
+    ok = {vob["name"] for vob in vobs if vob.get("key") == "ok"}
+    failed = tuple(str(vob["name"]) for vob in vobs if vob.get("key") == "failed")
+    if not failed:
+        return KeyFailures(tolerable=True, failed_vobs=(), reason=None)
+    for name in failed:
+        match = _TITLE_PART.fullmatch(name)
+        if not match or int(match.group(2)) < 2:
+            return KeyFailures(False, failed, f"{name} is not part 2-9 of a title set")
+        first_part = f"VTS_{match.group(1)}_1.VOB"
+        if first_part not in ok:
+            return KeyFailures(False, failed, f"{name}: {first_part} has no ok key")
+    reason = "each failed VOB is part 2-9 of a title set whose VTS_nn_1.VOB key is ok"
+    return KeyFailures(tolerable=True, failed_vobs=failed, reason=reason)
 
 
 # --- triage ------------------------------------------------------------------------------------
@@ -558,6 +607,25 @@ def _cmd_gates(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _cmd_unrescued(args: argparse.Namespace) -> int:
+    mapfile = parse_mapfile(Path(args.map).read_text(encoding="utf-8"))
+    totals = map_totals(mapfile)
+    _print_json(
+        {
+            "unrescued_bytes": sum(totals[key] for key in UNRESCUED),
+            "unrescued_ranges": unrescued_ranges(mapfile),
+        }
+    )
+    return 0
+
+
+def _cmd_key_failures(args: argparse.Namespace) -> int:
+    keys = json.loads(Path(args.keys_json).read_text(encoding="utf-8"))
+    result = key_failures(keys["vobs"])
+    _print_json(asdict(result))
+    return 0 if result.tolerable else 1
+
+
 def _tree(root: Path) -> dict[str, bytes]:
     if not root.is_dir():
         return {}
@@ -659,6 +727,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--pvd-bytes", type=int, required=True)
     p.add_argument("--keys-json", help="dvdcss_keys.py output, to name VOBs hit by bad blocks")
     p.set_defaults(func=_cmd_gates)
+
+    p = sub.add_parser("unrescued", help="bytes and inclusive sectors ddrescue has not rescued")
+    p.add_argument("--map", required=True)
+    p.set_defaults(func=_cmd_unrescued)
+
+    p = sub.add_parser(
+        "key-failures", help="whether an auth run's failed key seeks leave every title set readable"
+    )
+    p.add_argument("--keys-json", required=True, help="dvdcss_keys.py output")
+    p.set_defaults(func=_cmd_key_failures)
 
     p = sub.add_parser(
         "copy-keys", help="archive a key cache under its image name, never overwrite"

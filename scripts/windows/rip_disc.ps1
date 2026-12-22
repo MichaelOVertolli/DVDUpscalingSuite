@@ -24,16 +24,29 @@ no .dvdcss folder (.rip.json keys.archived records skipped: unscrambled).
 Exit 1 names the failed gate. The disc must stay in the drive, and the drive connected, from
 authentication to the end of imaging. Nothing in a completed set is deleted or overwritten.
 
+-AllowBadSectors makes a partial image of a damaged disc with an unreadable band. A failed title-key
+seek is tolerated (with a warning, recorded in .rip.json keys.failed_vobs) only if each failed VOB
+is part 2-9 of a title set whose VTS_nn_1.VOB key was read; imaging is one quick pass,
+ddrescue -b 2048 -n -N (no scraping, no sweeping), with no -r3 retry pass. If the unrescued-bytes
+gate is the only one that fails, the keys are still archived and .rip.json gets status 'incomplete'
+with unrescued_bytes, unrescued_ranges (inclusive 2048-byte sectors) and unrescued_vobs; exit 0.
+Any other failed gate still exits 1. Titles in the unread sectors are refused later by
+dvdup ingest --allow-unrescued. Without the switch, a tolerable key failure stops at gate
+'css-auth' as before, and the message suggests the switch. An 'incomplete' set resumes like an
+interrupted one: with the switch, another quick pass; without it, -n then -r3 on the same mapfile.
+
 .EXAMPLE
 .\rip_disc.ps1 -Drive F: -Root D:\ISOs -Category Movies
 .\rip_disc.ps1 -Drive F: -Root D:\ISOs -Category Movies -Name FILM_B   # label is DVD_VIDEO
+.\rip_disc.ps1 -Drive F: -Root D:\ISOs -Category "TV shows" -AllowBadSectors   # damaged disc
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z]:?$')][string]$Drive,
     [Parameter(Mandatory)][string]$Root,
     [Parameter(Mandatory)][ValidateSet('Movies', 'TV shows')][string]$Category,
-    [string]$Name
+    [string]$Name,
+    [switch]$AllowBadSectors
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
@@ -73,7 +86,25 @@ function Invoke-Keys([int]$Attempt) {
     $code = $LASTEXITCODE
     $keysFile = Join-Path $tmp "keys-$Attempt.json"
     Write-Utf8File -Path $keysFile -Text $json
-    if ($code -ne 0) { Stop-Rip 'css-auth' "dvdcss_keys.py exited $code (see the libdvdcss messages above)" }
+    if ($code -ne 0) {
+        # A failed key seek is tolerable only on a later part of a title set whose first part's key
+        # was read (riplib.py key-failures), and only with -AllowBadSectors.
+        $failure = $null
+        if ($json) {
+            $failureJson = Invoke-DvdupPy $tools.uv 'riplib.py' @('key-failures', '--keys-json', $keysFile)
+            if ($failureJson) { $failure = $failureJson | ConvertFrom-Json }
+        }
+        if (-not ($failure -and $failure.tolerable -and @($failure.failed_vobs).Count -gt 0)) {
+            Stop-Rip 'css-auth' "dvdcss_keys.py exited $code (see the libdvdcss messages above)"
+        }
+        if (-not $AllowBadSectors) {
+            Stop-Rip 'css-auth' ("dvdcss_keys.py exited $code (see the libdvdcss messages above); no title key for " +
+                "$(@($failure.failed_vobs) -join ', '); rerun with -AllowBadSectors to image the rest of the disc")
+        }
+        Write-Warning ("-AllowBadSectors: no title key for $(@($failure.failed_vobs) -join ', ') (unreadable sector?); " +
+            "continuing, since $($failure.reason)")
+        $script:rip.keys['failed_vobs'] = @($failure.failed_vobs)
+    }
     $keys = $json | ConvertFrom-Json
     $uncached = @($keys.vobs | Where-Object { $_.size -gt 0 -and -not $_.cached } | ForEach-Object { $_.name })
     if ($uncached.Count -gt 0) { Write-Warning "no cached key file for: $($uncached -join ', ')" }
@@ -218,9 +249,14 @@ try {
     if (-not $auth.Keys.cache_dir -or -not $auth.Keys.cache_dir.StartsWith($prefix)) {
         Stop-Rip 'cache-name' "libdvdcss cache dir '$($auth.Keys.cache_dir)' does not start with '$prefix'; the container would not find the keys"
     }
-    Invoke-Ddrescue @('-n')
+    if ($AllowBadSectors) {
+        # One quick pass: no scraping, no sweeping, and no -r3 retry (days on an unreadable band).
+        Invoke-Ddrescue @('-n', '-N')
+    } else {
+        Invoke-Ddrescue @('-n')
+    }
     $logT = Get-DdrescuelogT
-    if (($logT.non_tried + $logT.non_trimmed + $logT.non_scraped + $logT.bad_sector) -gt 0) {
+    if (-not $AllowBadSectors -and ($logT.non_tried + $logT.non_trimmed + $logT.non_scraped + $logT.bad_sector) -gt 0) {
         Write-Host 'unrescued blocks remain: re-authenticating, then ddrescue -r3 on the same mapfile'
         $auth = Invoke-Keys 2
         Invoke-Ddrescue @('-r3')
@@ -239,15 +275,24 @@ $gates = $gatesJson | ConvertFrom-Json
 $script:rip.gates = $gates
 $script:rip.iso_bytes = $gates.file_bytes
 $script:rip.ddrescue.mapfile_totals = $gates.totals
+$incomplete = $null
 if ($gatesCode -ne 0) {
-    if ($gates.unrescued_vobs -and $gates.unrescued_vobs.Count -gt 0) {
-        Write-Host "unrescued blocks fall inside: $($gates.unrescued_vobs -join ', ')"
-        Write-Host 'Fallback for a disc this route cannot finish (structural protection or damage):'
-        Write-Host "  `"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe`" backup --decrypt --cache=128 --noscan -r --progress=-same disc:0 `"$dir\$stem.makemkv\`""
-        Write-Host '  then build the ISO in the container with genisoimage -dvd-video (decrypted, IFO-guided, not sector-faithful).'
-    }
     $names = @($gates.failures | ForEach-Object { ($_ -split ':')[0] })
-    Stop-Rip ($names -join ',') ($gates.failures -join '; ')
+    # The unrescued-bytes gate is one line per ddrescue state (riplib.py UNRESCUED).
+    $otherGates = @($names | Where-Object { $_ -notin @('non_tried', 'non_trimmed', 'non_scraped', 'bad_sector') })
+    if ($AllowBadSectors -and $names.Count -gt 0 -and $otherGates.Count -eq 0) {
+        $unrescuedJson = Invoke-DvdupPy $tools.uv 'riplib.py' @('unrescued', '--map', $map)
+        if ($LASTEXITCODE -ne 0 -or -not $unrescuedJson) { Stop-Rip 'unrescued' "riplib.py unrescued failed on $stem.map" }
+        $incomplete = $unrescuedJson | ConvertFrom-Json
+    } else {
+        if ($gates.unrescued_vobs -and $gates.unrescued_vobs.Count -gt 0) {
+            Write-Host "unrescued blocks fall inside: $($gates.unrescued_vobs -join ', ')"
+            Write-Host 'Fallback for a disc this route cannot finish (structural protection or damage):'
+            Write-Host "  `"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe`" backup --decrypt --cache=128 --noscan -r --progress=-same disc:0 `"$dir\$stem.makemkv\`""
+            Write-Host '  then build the ISO in the container with genisoimage -dvd-video (decrypted, IFO-guided, not sector-faithful).'
+        }
+        Stop-Rip ($names -join ',') ($gates.failures -join '; ')
+    }
 }
 
 # --- 6. archive the key cache under its image name ----------------------------------------------
@@ -282,6 +327,29 @@ $script:rip.tools = [ordered]@{
 $ended = Get-Date
 $script:rip.timings.ended = $ended.ToString('o')
 $script:rip.timings.seconds = [math]::Round(($ended - $started).TotalSeconds, 1)
+if ($incomplete) {
+    $script:rip.status = 'incomplete'
+    $script:rip['unrescued_bytes'] = $incomplete.unrescued_bytes
+    $script:rip['unrescued_ranges'] = @($incomplete.unrescued_ranges)
+    $script:rip['unrescued_vobs'] = @($gates.unrescued_vobs)
+    Save-Rip
+    Remove-Item -LiteralPath $tmp -Recurse -Force
+    $ranges = @($incomplete.unrescued_ranges | ForEach-Object { "$($_[0])-$($_[1])" })
+    $shown = ($ranges | Select-Object -First 20) -join ', '
+    if ($ranges.Count -gt 20) { $shown += " ... ($($ranges.Count) ranges in all; see .rip.json)" }
+    $vobs = $(if (@($gates.unrescued_vobs).Count -gt 0) { @($gates.unrescued_vobs) -join ', ' } else { 'none' })
+    $rerun = ".\rip_disc.ps1 -Drive ${letter}: -Root `"$Root`" -Category `"$Category`""
+    if ($Name) { $rerun += " -Name `"$Name`"" }
+    $mb = [math]::Round($incomplete.unrescued_bytes / 1MB, 1)
+    Write-Host "rip_disc: INCOMPLETE (-AllowBadSectors): $($incomplete.unrescued_bytes) bytes ($mb MiB) were never read" -ForegroundColor Yellow
+    Write-Host "  unread sectors (2048-byte, inclusive): $shown" -ForegroundColor Yellow
+    Write-Host "  VOBs touching them: $vobs" -ForegroundColor Yellow
+    Write-Host '  every other gate passed and the keys are archived; the pipeline needs dvdup ingest --allow-unrescued,' -ForegroundColor Yellow
+    Write-Host '  which refuses the titles in the unread sectors.' -ForegroundColor Yellow
+    Write-Host "  full-effort retry later, e.g. on another drive (same mapfile, -n then -r3; can take days): $rerun" -ForegroundColor Yellow
+    Write-Host "rip_disc: incomplete -> $($script:ripJsonPath)" -ForegroundColor Yellow
+    exit 0
+}
 $script:rip.status = 'complete'
 Save-Rip
 Remove-Item -LiteralPath $tmp -Recurse -Force
