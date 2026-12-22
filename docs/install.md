@@ -193,6 +193,36 @@ run the script again; it resumes from the mapfile. (More in
 
 Expected time: about 35 minutes for a dual-layer disc on a USB drive (about 3.9 MB/s).
 
+#### A damaged disc with an unreadable band
+
+A disc can be damaged inside (rot, or a layer coming apart) so that a whole band of sectors never
+reads, however clean the surface. A full rescue of such a band can take days at several seconds
+per failed read, and still not read it. `-AllowBadSectors` makes a partial image instead:
+
+```powershell
+.\scripts\windows\rip_disc.ps1 -Drive F: -Root D:\ISOs -Category "TV shows" -AllowBadSectors
+```
+
+With the switch:
+
+- A failed title-key read is tolerated, with a warning, if each failed VOB is a later part
+  (`VTS_nn_2.VOB` to `VTS_nn_9.VOB`) of a title set whose first part `VTS_nn_1.VOB` gave its key.
+  The parts of a title set share one key. A failed menu VOB or first part still stops the script.
+  `.rip.json` records the failed VOBs as `keys.failed_vobs`.
+- Imaging is one quick pass, `ddrescue -b 2048 -n -N` (no scraping, no sweeping), with no `-r3`
+  retry pass.
+- If the only failed check is the unread bytes, the script still archives the keys, prints a
+  summary of the unread bytes, the sector ranges and the VOBs they fall in, and exits 0. `.rip.json`
+  says `"status": "incomplete"` and records `unrescued_bytes`, `unrescued_ranges` (inclusive
+  2048-byte sector ranges) and `unrescued_vobs`. Any other failed check still exits 1.
+
+Without the switch, nothing changes: such a disc stops at gate `css-auth`, and the message suggests
+`-AllowBadSectors` when the switch would get past it.
+
+The pipeline takes an incomplete image only with `dvdup ingest --allow-unrescued`, which refuses
+the titles that touch the unread sectors and keeps the rest. Until that option is in a release,
+`ingest` refuses an incomplete image. A replacement disc remains the only full fix.
+
 #### The archive set
 
 Each disc produces these files in `<Root>\<Category>\`:
@@ -209,6 +239,9 @@ Each disc produces these files in `<Root>\<Category>\`:
 Running the script again on the same disc:
 
 - **Interrupted rip:** it resumes. ddrescue continues from the mapfile.
+- **Incomplete rip** (`"status": "incomplete"`, from `-AllowBadSectors`): it resumes too. With the
+  switch, it makes another quick pass over what was never tried. Without it, it runs the full
+  `-n` and then `-r3` on the same mapfile, for example on another drive that may read the band.
 - **Finished rip:** `.rip.json` says `"status": "complete"`, and the script refuses to touch the set.
 - **Another disc's files:** a `.raw.iso` with a different label or serial, or a `.raw.iso` without
   its `.map`, is refused.

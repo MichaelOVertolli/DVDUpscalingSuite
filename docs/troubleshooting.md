@@ -39,6 +39,17 @@ CRC read errors over about 1,000 sectors, and the authentication failed along wi
 disc with a soft cloth, from the centre out, and try again. The Windows script resumes from its
 mapfile ([install.md](install.md#rip-a-disc)).
 
+### Ingest: CSS authentication fails on one VOB with a read error
+
+If `rip_disc.ps1` stops at gate `css-auth` after libdvdcss reports `read error at block N` and
+`fatal error in VTS CSS key` for one VOB, while the other VOBs' keys read, the sector where that
+VOB starts cannot be read. When cleaning does not help, and the failures do not move, the damage
+is likely inside the disc: often a whole band of sectors in one layer never reads. If the failed
+VOB is a later part of a title set (`VTS_nn_2.VOB` or after) and the set's first part gave its key,
+the script says so: rerun it with `-AllowBadSectors` to image the rest of the disc and get an
+incomplete image ([install.md](install.md#a-damaged-disc-with-an-unreadable-band)). The titles
+that touch the unread band are lost unless another drive or a replacement disc reads them.
+
 ### Ingest: "Error cracking" in the log
 
 libdvdcss could not work out a title key, and `ingest` refuses to continue. Use a key cache from

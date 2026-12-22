@@ -35,6 +35,9 @@ run end to end on a full real disc; see "Known limitations".
 - The runtime image (`Dockerfile`, Ubuntu 26.04, hash-pinned VapourSynth stack), the wrapper
   `scripts/dvdup.sh` (`--network none`), and a development sandbox image (`Dockerfilesbx`).
 - Windows scripts for making an ISO and the disc's title keys from a drive (`scripts/windows/`).
+- `rip_disc.ps1 -AllowBadSectors` for a damaged disc with an unreadable band: it tolerates a failed
+  title-key read on a later part of a title set whose first part gave its key, images in one quick
+  `ddrescue -n -N` pass with no retry, and marks the set `incomplete` with the unread sector ranges.
 - `dvdup classify --capture-fixture` for making classifier test fixtures from a disc you own, and
   `scripts/capture_analysis.py check` for checking them.
 - Documentation: README, install, usage, recipe, cadence, QC, reproducibility, security,
