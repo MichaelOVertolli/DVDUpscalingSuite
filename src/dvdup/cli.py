@@ -157,6 +157,13 @@ def prune_cmd(
         typer.echo(f"deleted {p}")
 
 
+AllowUnrescuedOpt = Annotated[bool, typer.Option(
+    "--allow-unrescued", help="Ingest an ISO whose ddrescue mapfile still has unread bytes (a "
+    "partial rip, rip_disc.ps1 -AllowBadSectors): warn instead of failing, record the unread "
+    "sectors and the all-zero sectors of each title VOB set in disc.json. Titles whose cells "
+    "overlap those sectors are refused at probe. No effect on a device or a directory.")]
+
+
 @app.command("run")
 def run_cmd(
     ctx: typer.Context,
@@ -167,15 +174,18 @@ def run_cmd(
         "--preset", help="x265 preset for this run only (recipe.json is not edited).")] = None,
     css_keys: Annotated[Path | None, typer.Option(
         "--css-keys", help="libdvdcss key-cache directory for an encrypted ISO.")] = None,
+    allow_unrescued: AllowUnrescuedOpt = False,
     force: ForceOpt = False,
 ) -> None:
     """Every stage for one disc: ingest, probe, then per kept title demux, classify, filter,
-    encode, mux and QC. Prints a summary; exit 2 if any title stopped for a human."""
+    encode, mux and QC. Prints a summary (refused titles included); exit 2 if any title stopped
+    for a human."""
     from dvdup.stages.run import exit_code, run_disc, summary
 
     c = _ctx(ctx)
     c.force = force
-    results = _guard(lambda: run_disc(c, target, preset=preset, css_keys=css_keys))
+    results = _guard(lambda: run_disc(c, target, preset=preset, css_keys=css_keys,
+                                      allow_unrescued=allow_unrescued))
     typer.echo(summary(results))
     code = exit_code(results)
     if code:
@@ -192,6 +202,7 @@ def ingest_cmd(
                            "encrypted ISO.")] = None,
     name: Annotated[str | None, typer.Option(
         "--name", help="Label passed to dvdbackup -n (default: the volume label).")] = None,
+    allow_unrescued: AllowUnrescuedOpt = False,
     force: ForceOpt = False,
 ) -> None:
     """Stage 0: rip or copy a disc into --work; prints the disc id."""
@@ -199,12 +210,14 @@ def ingest_cmd(
 
     c = _ctx(ctx)
     c.force = force
-    typer.echo(_guard(lambda: ingest(c, source, css_keys=css_keys, label=name)))
+    typer.echo(_guard(lambda: ingest(c, source, css_keys=css_keys, label=name,
+                                     allow_unrescued=allow_unrescued)))
 
 
 @app.command("probe")
 def probe_cmd(ctx: typer.Context, disc_id: DiscArg, force: ForceOpt = False) -> None:
-    """Stage 1: lsdvd -> titles.json (duplicates, play-all, too_short, multi-angle)."""
+    """Stage 1: lsdvd -> titles.json (unrescued, duplicates, play-all, too_short,
+    multi-angle)."""
     from dvdup.stages.label import describe
     from dvdup.stages.probe import probe
 

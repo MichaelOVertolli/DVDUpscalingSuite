@@ -1,4 +1,4 @@
-"""Stage 1: `lsdvd -x -Oy` -> titles.json (dedupe, play-all, too_short, multi-angle).
+"""Stage 1: `lsdvd -x -Oy` -> titles.json (unrescued, dedupe, play-all, too_short, multi-angle).
 
 lsdvd 0.21's `-Oy` prints a Python dict literal (`lsdvd = { ... }`), which yaml.safe_load reads
 once the `lsdvd = ` prefix is stripped (Unit 1 step 5). Every title is kept in titles.json with
@@ -14,7 +14,7 @@ import yaml
 
 from dvdup.context import Context
 from dvdup.errors import DvdupError
-from dvdup.models import TitleInfo, Titles, dump_model
+from dvdup.models import Disc, TitleInfo, Titles, dump_model
 from dvdup.thresholds import THRESHOLDS
 
 DUP_LENGTH_TOLERANCE_S = 1.0
@@ -49,14 +49,39 @@ def _size(cells: list[tuple[int, int]]) -> int:
     return sum(b - a + 1 for a, b in cells)
 
 
-def classify_titles(data: dict[str, Any], *, too_short_s: float) -> list[TitleInfo]:
+ZeroRuns = dict[str, list[tuple[int, int]]]
+
+
+def unrescued_overlaps(data: dict[str, Any],
+                       zero_runs: ZeroRuns) -> dict[int, list[tuple[int, int]]]:
+    """Title number -> the zero runs (disc.json `vob_zero_runs`, sectors of the title VOB set) that
+    its cells overlap, in its own VTS; titles clear of every run are left out."""
     try:
-        return _classify_titles(data, too_short_s=too_short_s)
+        out: dict[int, list[tuple[int, int]]] = {}
+        for t in data["track"]:
+            runs = zero_runs.get(f"{int(t.get('vts', 0)):02d}", [])
+            hit = [(a, b) for a, b in runs
+                   if any(a <= last and first <= b for first, last in _cells(t))]
+            if hit:
+                out[int(t["ix"])] = hit
+        return out
     except KeyError as exc:
         raise DvdupError(f"lsdvd output: a track or cell has no {exc} key") from exc
 
 
-def _classify_titles(data: dict[str, Any], *, too_short_s: float) -> list[TitleInfo]:
+def classify_titles(data: dict[str, Any], *, too_short_s: float,
+                    zero_runs: ZeroRuns | None = None) -> list[TitleInfo]:
+    """`zero_runs` (disc.json `vob_zero_runs`): titles whose cells overlap one are refused as
+    `unrescued` before every other rule (D29)."""
+    try:
+        return _classify_titles(data, too_short_s=too_short_s,
+                                refused=unrescued_overlaps(data, zero_runs or {}))
+    except KeyError as exc:
+        raise DvdupError(f"lsdvd output: a track or cell has no {exc} key") from exc
+
+
+def _classify_titles(data: dict[str, Any], *, too_short_s: float,
+                     refused: dict[int, list[tuple[int, int]]]) -> list[TitleInfo]:
     tracks: list[dict[str, Any]] = data["track"]
     info: dict[int, dict[str, Any]] = {}
     for t in tracks:
@@ -75,8 +100,12 @@ def _classify_titles(data: dict[str, Any], *, too_short_s: float) -> list[TitleI
         }
     cellsets = {int(t["ix"]): set(_cells(t)) for t in tracks}
 
+    # Unrescued first, so a duplicate of a refused title is judged against kept titles only.
+    for ix in refused:
+        info[ix].update(kept=False, rejected_reason="unrescued")
+
     for ix, t in info.items():
-        if t["length"] < too_short_s:
+        if t["kept"] and t["length"] < too_short_s:
             t.update(kept=False, rejected_reason="too_short")
 
     # Duplicates: same duration (+-1 s), cell count and size as a kept title with at least as
@@ -131,7 +160,14 @@ def probe(ctx: Context, disc_id: str) -> Titles:
         return Titles.model_validate_json(disc.titles_json.read_text(encoding="utf-8"))
     run = ctx.runner.run("lsdvd", ["-x", "-Oy", str(disc.path)], log=ctx.stage_log(disc, "probe"))
     data = parse_lsdvd(run.text)
-    titles = classify_titles(data, too_short_s=THRESHOLDS.too_short_s)
+    zero_runs = (Disc.model_validate_json(disc.disc_json.read_text(encoding="utf-8")).vob_zero_runs
+                 if disc.disc_json.exists() else None)
+    titles = classify_titles(data, too_short_s=THRESHOLDS.too_short_s, zero_runs=zero_runs)
+    tracks = {int(t["ix"]): t for t in data["track"]}
+    for ix, runs in unrescued_overlaps(data, zero_runs or {}).items():
+        sectors = ", ".join(f"{a}\u2013{b}" for a, b in runs)
+        ctx.say(f"title {ix}: refused, its cells overlap unread sectors {sectors} of "
+                f"VTS_{int(tracks[ix].get('vts', 0)):02d} (ingested with --allow-unrescued)")
     if disc.titles_json.exists():
         old = json.loads(disc.titles_json.read_text(encoding="utf-8"))
         names = {t["ix"]: t.get("output_name") for t in old.get("titles", [])}

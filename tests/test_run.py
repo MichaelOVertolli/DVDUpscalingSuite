@@ -139,3 +139,29 @@ def test_an_unknown_title_number_is_an_error_line(tmp_path: Path) -> None:
     assert result.exit_code == 1  # type: ignore[attr-defined]
     out = result.output  # type: ignore[attr-defined]
     assert "error: " in out and "title 7" in out and "titles.json" in out
+
+
+def test_the_summary_lists_refused_titles_with_the_reason(
+        tmp_path: Path, calls: list[tuple[str, int]]) -> None:
+    _disc(tmp_path, {1: "One", 3: "Three"})
+    path = tmp_path / "work" / DISC / "titles.json"
+    titles = Titles.model_validate_json(path.read_text(encoding="utf-8"))
+    titles.titles.append(TitleInfo(ix=2, length=100, duration_s=100.1, fps=29.97, kept=False,
+                                   rejected_reason="unrescued"))
+    path.write_text(dump_model(titles), encoding="utf-8")
+    result = _invoke(tmp_path)
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    out = result.output  # type: ignore[attr-defined]
+    lines = [ln for ln in out.splitlines() if ln.startswith("title ") and ln.split()[1].isdigit()]
+    assert [ln.split()[:3] for ln in lines] == [["title", "1", "done"], ["title", "2", "refused"],
+                                                ["title", "3", "done"]], out
+    assert "unrescued" in lines[1]
+    assert ("demux", 2) not in calls
+
+
+@pytest.mark.parametrize("command", ["ingest", "run"])
+def test_allow_unrescued_is_documented_in_help(command: str) -> None:
+    result = CliRunner().invoke(app, [command, "--help"], env={"COLUMNS": "200"})
+    out = " ".join(result.output.split())  # type: ignore[attr-defined]
+    assert "--allow-unrescued" in out
+    assert "refused" in out

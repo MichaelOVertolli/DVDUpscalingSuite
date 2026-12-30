@@ -1,5 +1,6 @@
-"""`dvdup run`: every stage for one disc. Processes every title it can, prints a summary table,
-and exits 2 if any title stopped for a human (1 if any title failed)."""
+"""`dvdup run`: every stage for one disc. Processes every title it can, prints a summary table
+(titles refused as `unrescued` included), and exits 2 if any title stopped for a human (1 if any
+title failed)."""
 
 from __future__ import annotations
 
@@ -23,14 +24,14 @@ from dvdup.stages.qc import qc_title
 class TitleResult:
     title: int
     name: str
-    status: str  # done | stopped | failed
+    status: str  # done | stopped | failed | refused
     detail: str
 
 
 def run_disc(ctx: Context, target: str, *, preset: str | None = None,
-             css_keys: Path | None = None) -> list[TitleResult]:
-    disc_id = target if DISC_ID_RE.match(target) else ingest(ctx, Path(target),
-                                                             css_keys=css_keys)
+             css_keys: Path | None = None, allow_unrescued: bool = False) -> list[TitleResult]:
+    disc_id = target if DISC_ID_RE.match(target) else ingest(
+        ctx, Path(target), css_keys=css_keys, allow_unrescued=allow_unrescued)
     probe(ctx, disc_id)
     titles = load_titles(ctx, disc_id)
     kept = [t for t in titles.titles if t.kept]
@@ -38,7 +39,9 @@ def run_disc(ctx: Context, target: str, *, preset: str | None = None,
     if unnamed:
         raise NeedsHumanError(f"titles {', '.join(map(str, unnamed))} of disc {disc_id} have no "
                               f"output name; run `dvdup label {disc_id}`, then run again")
-    results = []
+    results = [TitleResult(t.ix, t.output_name or "-", "refused",
+                           "unrescued: its cells overlap unread sectors (--allow-unrescued)")
+               for t in titles.titles if t.rejected_reason == "unrescued"]
     for t in kept:
         name = t.output_name or "-"
         try:
@@ -55,7 +58,7 @@ def run_disc(ctx: Context, target: str, *, preset: str | None = None,
             results.append(TitleResult(t.ix, name, "failed", failure_text(exc).splitlines()[0]))
             continue
         results.append(TitleResult(t.ix, name, "done", ""))
-    return results
+    return sorted(results, key=lambda r: r.title)
 
 
 def summary(results: list[TitleResult]) -> str:

@@ -503,6 +503,9 @@ class Disc(StrictModel):
     iso_pvd_bytes: int | None = None
     iso_trailing_zero_sectors: int | None = None
     ddrescue_unrecovered_bytes: int | None = None
+    allow_unrescued: bool | None = None
+    unrescued_sector_ranges: list[tuple[int, int]] | None = None
+    vob_zero_runs: dict[str, list[tuple[int, int]]] | None = None
     css_keys: Literal["cache", "cracked", "unscrambled"] | None = None
     scrambled_sectors: int | None = None
     drive: str | None = None

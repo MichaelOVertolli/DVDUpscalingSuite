@@ -132,17 +132,52 @@ def check_iso_size(iso: Path) -> tuple[int, int, int]:
     return size, volume, (size - volume) // SECTOR
 
 
+ZERO_SECTOR = bytes(SECTOR)
+TITLE_VOB_RE = re.compile(r"^VTS_(\d\d)_([1-9])\.VOB$")
+
+
+def _scrambled(sector: bytes) -> bool:
+    return (len(sector) > 0x14 and sector[:4] == b"\x00\x00\x01\xba"
+            and (sector[0x11] in (0xE0, 0xBD) or 0xC0 <= sector[0x11] <= 0xC7)
+            and bool(sector[0x14] & 0x30))
+
+
 def count_scrambled(vob: Path) -> int:
     """Sectors that are still CSS-scrambled: a pack header 00 00 01 BA, a stream id E0, BD or
     C0-C7 at 0x11, and non-zero scrambling bits (byte 0x14 & 0x30)."""
     count = 0
     with vob.open("rb") as fh:
         while sector := fh.read(SECTOR):
-            if (len(sector) > 0x14 and sector[:4] == b"\x00\x00\x01\xba"
-                    and (sector[0x11] in (0xE0, 0xBD) or 0xC0 <= sector[0x11] <= 0xC7)
-                    and sector[0x14] & 0x30):
-                count += 1
+            count += _scrambled(sector)
     return count
+
+
+def scan_vobs(video_ts: Path, *,
+              zero_runs: bool) -> tuple[int, dict[str, list[tuple[int, int]]] | None]:
+    """One pass over every VOB: (scrambled sectors, zero runs). With `zero_runs`, the all-zero
+    sectors of each title VOB set (VTS_nn_1..9.VOB read as one sequence) are returned as
+    inclusive runs counted from the set's first sector, keyed "nn"; menu VOBs are not scanned for
+    holes. Every sector of a DVD-Video VOB is a pack that starts 00 00 01 BA, so an all-zero one
+    is a hole left by an unread band of a partial image (D29)."""
+    scrambled = 0
+    runs: dict[str, list[tuple[int, int]]] = {}
+    offsets: dict[str, int] = {}
+    for vob in sorted(video_ts.glob("*.VOB")):
+        m = TITLE_VOB_RE.match(vob.name.upper()) if zero_runs else None
+        sector_no = offsets.get(m.group(1), 0) if m else 0
+        with vob.open("rb") as fh:
+            while sector := fh.read(SECTOR):
+                scrambled += _scrambled(sector)
+                if m and sector == ZERO_SECTOR:
+                    found = runs.setdefault(m.group(1), [])
+                    if found and found[-1][1] == sector_no - 1:
+                        found[-1] = (found[-1][0], sector_no)
+                    else:
+                        found.append((sector_no, sector_no))
+                sector_no += 1
+        if m:
+            offsets[m.group(1)] = sector_no
+    return scrambled, runs if zero_runs else None
 
 
 def css_key_source(log_text: str) -> str:
@@ -157,14 +192,30 @@ def css_key_source(log_text: str) -> str:
     return "unscrambled"
 
 
-def _ddrescue_unrecovered(mapfile: Path) -> int:
-    """Bytes not marked '+' (finished) in a ddrescue mapfile."""
-    bad = 0
+def _ddrescue_unrescued_blocks(mapfile: Path) -> list[tuple[int, int]]:
+    """(position, size) in bytes of every block not marked '+' (finished) in a ddrescue
+    mapfile."""
+    blocks = []
     for line in mapfile.read_text(encoding="utf-8", errors="replace").splitlines():
         m = re.match(r"^\s*(0x[0-9A-Fa-f]+)\s+(0x[0-9A-Fa-f]+)\s+([?*/\-+])", line)
         if m and m.group(3) != "+":
-            bad += int(m.group(2), 16)
-    return bad
+            blocks.append((int(m.group(1), 16), int(m.group(2), 16)))
+    return blocks
+
+
+def _ddrescue_unrecovered(mapfile: Path) -> int:
+    """Bytes not marked '+' (finished) in a ddrescue mapfile."""
+    return sum(size for _, size in _ddrescue_unrescued_blocks(mapfile))
+
+
+def unrescued_sector_ranges(mapfile: Path) -> list[tuple[int, int]]:
+    """Inclusive 2048-byte sector ranges of the mapfile's non-'+' blocks, one per block."""
+    return [(pos // SECTOR, (pos + size - 1) // SECTOR)
+            for pos, size in _ddrescue_unrescued_blocks(mapfile) if size]
+
+
+def _ranges_text(ranges: list[tuple[int, int]]) -> str:
+    return ", ".join(f"{a}\u2013{b}" for a, b in ranges)
 
 
 def sibling_mapfiles(iso: Path) -> list[Path]:
@@ -192,7 +243,7 @@ def _already_ingested(ctx: Context, disc_id: str, incoming: Path) -> bool:
 
 
 def ingest(ctx: Context, source: Path, *, css_keys: Path | None = None,
-           label: str | None = None) -> str:
+           label: str | None = None, allow_unrescued: bool = False) -> str:
     """Rip or copy `source` into the work directory; returns the disc id."""
     incoming = ctx.workdir.incoming / timestamp()
     incoming.mkdir(parents=True, exist_ok=False)
@@ -217,8 +268,14 @@ def ingest(ctx: Context, source: Path, *, css_keys: Path | None = None,
                 continue
             bad = _ddrescue_unrecovered(sibling_map)
             facts["ddrescue_unrecovered_bytes"] = bad
-            if bad:
+            if bad and not allow_unrescued:
                 raise DvdupError(f"{sibling_map}: {bad} bytes were never rescued")
+            if bad:
+                ranges = unrescued_sector_ranges(sibling_map)
+                facts.update(allow_unrescued=True, unrescued_sector_ranges=ranges)
+                ctx.say(f"warning: {sibling_map}: {bad} bytes were never rescued, in sectors "
+                        f"{_ranges_text(ranges)}; ingesting anyway (--allow-unrescued): probe "
+                        "refuses every title whose cells overlap the unread sectors")
             break
     elif source.is_dir():
         facts["input_kind"] = "directory"
@@ -255,8 +312,10 @@ def ingest(ctx: Context, source: Path, *, css_keys: Path | None = None,
         video_ts = _find_video_ts(source)
         facts["label"] = label or source.name
 
-    scrambled = sum(count_scrambled(v) for v in sorted(video_ts.glob("*.VOB")))
+    scrambled, zero_runs = scan_vobs(video_ts, zero_runs=bool(facts.get("allow_unrescued")))
     facts["scrambled_sectors"] = scrambled
+    if zero_runs is not None:
+        facts["vob_zero_runs"] = zero_runs
     if scrambled:
         raise DvdupError(f"{scrambled} CSS-scrambled sectors remain in {video_ts}; the "
                          "decryption failed (dvdbackup can exit 0 with scrambled output)")
