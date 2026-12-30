@@ -38,6 +38,11 @@ run end to end on a full real disc; see "Known limitations".
 - `rip_disc.ps1 -AllowBadSectors` for a damaged disc with an unreadable band: it tolerates a failed
   title-key read on a later part of a title set whose first part gave its key, images in one quick
   `ddrescue -n -N` pass with no retry, and marks the set `incomplete` with the unread sector ranges.
+- `dvdup ingest --allow-unrescued` (also on `dvdup run`) for such an incomplete image: it warns
+  with the unread bytes and sector ranges instead of failing, records them in `disc.json`, and
+  notes the all-zero sectors of each title VOB set as `vob_zero_runs` in the scrambled-sector pass.
+  `probe` refuses every title whose cells overlap one (`rejected_reason: unrescued`, one line per
+  title), before the duplicate and play-all rules; `run`'s summary lists those titles as `refused`.
 - `dvdup classify --capture-fixture` for making classifier test fixtures from a disc you own, and
   `scripts/capture_analysis.py check` for checking them.
 - Documentation: README, install, usage, recipe, cadence, QC, reproducibility, security,

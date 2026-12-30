@@ -111,6 +111,7 @@ Stage 0. Takes a disc into the work directory and prints its disc id. `SOURCE` i
 |---|---|
 | `--css-keys PATH` | A libdvdcss key-cache directory, named `<LABEL>-<serial>-0000000000`, for an encrypted ISO ([install.md](install.md#ingest-the-image-into-the-container)). |
 | `--name STR` | The label passed to `dvdbackup -n`. Default: the volume label. It is cleaned to safe characters either way. |
+| `--allow-unrescued` | Ingest an ISO whose mapfile still has unread bytes (an incomplete rip from `rip_disc.ps1 -AllowBadSectors`): warn instead of failing, and record where the holes are. Titles whose cells overlap them are refused at `probe`. See [A partial image](#a-partial-image---allow-unrescued). No effect on a device or a directory. |
 | `--force` | Ignore stamps and redo the stage. |
 | `--help` | Show help and exit. |
 
@@ -130,9 +131,9 @@ What it does, and what it refuses:
      **short** image fails. A longer one passes only if every byte past the volume is zero (some
      drives report extra sectors and return zeros there); any non-zero byte past the volume fails.
    - If a ddrescue mapfile sits next to it, any byte that was not rescued fails the stage
-     (`error: <mapfile>: N bytes were never rescued`). The mapfile is named like the ISO with `.map`
-     in place of `.iso`; for an ISO named `X.raw.iso`, the name `scripts/windows/rip_disc.ps1`
-     writes, `X.map`, is checked too.
+     (`error: <mapfile>: N bytes were never rescued`), unless you pass `--allow-unrescued`. The
+     mapfile is named like the ISO with `.map` in place of `.iso`; for an ISO named `X.raw.iso`,
+     the name `scripts/windows/rip_disc.ps1` writes, `X.map`, is checked too.
    - `dvdbackup -M` decrypts the image into a `VIDEO_TS` folder, with the key cache if you gave
      one. libdvdcss's log is read: any `Error cracking` fails the stage, and `disc.json` records
      where the keys came from (`cache`, `cracked` or `unscrambled`).
@@ -146,6 +147,30 @@ What it does, and what it refuses:
 
 `disc.json` records the label, the ISO's SHA-256 and sizes, the ddrescue totals, the key source,
 the scrambled-sector count, the date and the `dvdup` version.
+
+### A partial image: `--allow-unrescued`
+
+A disc with a band of sectors that no drive reads can still give an image of everything else
+(`rip_disc.ps1 -AllowBadSectors`, [install.md](install.md#a-damaged-disc-with-an-unreadable-band)).
+The image is zero where the band was, and its mapfile lists the unread blocks. `ingest` refuses
+such an image unless you pass `--allow-unrescued`. With it, for an ISO whose mapfile has unread
+bytes:
+
+- it prints a warning with the number of bytes and the unread sector ranges of the image
+  (inclusive, 2048-byte sectors), and carries on;
+- `disc.json` records `allow_unrescued: true`, `ddrescue_unrecovered_bytes` and
+  `unrescued_sector_ranges`;
+- **the hole scan.** The scrambled-sector check reads every sector of every VOB anyway; in the same
+  pass it notes each **all-zero** sector of each title VOB set (`VTS_nn_1.VOB` to `VTS_nn_9.VOB`,
+  read as one sequence). Every sector of a DVD-Video VOB starts with a pack header, so an all-zero
+  one can only be a hole left by the unread band. `disc.json` records them as `vob_zero_runs`:
+  `{"nn": [[first, last], ...]}`, inclusive runs counted from the title set's first sector, the
+  same numbering `lsdvd` uses for cells. Menu VOBs (`VIDEO_TS.VOB`, `VTS_nn_0.VOB`) are not
+  scanned for holes.
+
+`probe` then refuses every title that touches a hole ([`probe`](#probe)). A title is refused whole;
+`dvdup` never repairs or skips over the missing part. With a clean mapfile, the option does
+nothing, and a device or a directory input ignores it.
 
 ## `probe`
 
@@ -163,6 +188,13 @@ not, with the reason when it is rejected. It prints one line per title.
 
 A title is not kept when it is:
 
+- `unrescued`: one of its cells overlaps a hole of a partial image (`vob_zero_runs` in `disc.json`,
+  from [`ingest --allow-unrescued`](#a-partial-image---allow-unrescued)) in the same title set.
+  `probe` prints one line for each:
+  `title N: refused, its cells overlap unread sectors <first>–<last> of VTS_nn (ingested with
+  --allow-unrescued)`. This rule comes first, so a duplicate of a refused title is judged against
+  the kept titles only, and a play-all title that crosses a hole is refused too. Labels cannot
+  bring a refused title back;
 - `too_short`: under 60 seconds;
 - `duplicate_of N`: the same length (within 1 s), cell count and size as title N, which has at least
   as many chapters. Some discs list dozens of near-identical titles to confuse copying tools;
@@ -390,6 +422,7 @@ id of a disc already in the work directory.
 |---|---|
 | `--preset STR` | x265 preset for this run only (`recipe.json` is not edited). |
 | `--css-keys PATH` | libdvdcss key-cache directory for an encrypted ISO. |
+| `--allow-unrescued` | Passed to `ingest`: take a partial image and refuse the titles that touch its holes ([A partial image](#a-partial-image---allow-unrescued)). |
 | `--force` | Ignore stamps and redo the stage. |
 | `--help` | Show help and exit. |
 
@@ -412,7 +445,8 @@ title 3  failed   Some Show - S01E03 - Third               ffmpeg exited 1 ...
 ```
 
 `status` is `done`, `stopped` (needs a human: exit 2) or `failed` (an error: exit 1). `detail`
-says why.
+says why. A title that `probe` refused as `unrescued` is listed as `refused`, with the reason as
+its detail; it does not change the exit code.
 
 `run` needs the disc's `VIDEO_TS` folder, so it does not work on a disc made with `dvdup import`;
 use the individual stages for those.

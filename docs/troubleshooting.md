@@ -50,6 +50,17 @@ the script says so: rerun it with `-AllowBadSectors` to image the rest of the di
 incomplete image ([install.md](install.md#a-damaged-disc-with-an-unreadable-band)). The titles
 that touch the unread band are lost unless another drive or a replacement disc reads them.
 
+### Ingest: an incomplete Windows rip ("N bytes were never rescued")
+
+`rip_disc.ps1 -AllowBadSectors` leaves an image whose `.rip.json` says `status: incomplete` and
+whose mapfile lists the unread band. Plain `ingest` refuses it with `error: <mapfile>: N bytes were
+never rescued`. Pass `--allow-unrescued` (to `ingest` or `run`): it warns with the unread sector
+ranges, finds the holes in the title VOBs, and `probe` refuses each title that touches one
+(`rejected_reason: unrescued`); the other titles go through as normal
+([usage.md](usage.md#a-partial-image---allow-unrescued)). A later full-effort rip from another drive
+can fill the band from the same mapfile; ingest that image again with `--force`, then `probe`
+with `--force`.
+
 ### Ingest: "Error cracking" in the log
 
 libdvdcss could not work out a title key, and `ingest` refuses to continue. Use a key cache from
